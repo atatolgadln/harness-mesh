@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -139,7 +140,7 @@ class Database:
         if not self._connection:
             raise RuntimeError("Database not initialized. Call init() first.")
 
-        task.updated_at = __import__("datetime").datetime.utcnow()
+        task.updated_at = datetime.now(UTC)
         await self._connection.execute(
             """
             UPDATE tasks SET title = ?, description = ?, status = ?, hop_count = ?,

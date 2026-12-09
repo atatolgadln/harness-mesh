@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import shutil
 from collections.abc import AsyncIterator
@@ -89,7 +90,7 @@ class AntigravityAdapter(BaseAgentAdapter):
             sdk_types = self._sdk
             profile = self.config.permission_profile
             builtin_tools = sdk_types.BuiltinTools
-            if profile != PermissionProfile.WORKTREE_WRITE:
+            if profile not in (PermissionProfile.WORKTREE_WRITE, PermissionProfile.TURBO):
                 if hasattr(builtin_tools, "read_only"):
                     tools = builtin_tools.read_only()
                 else:
@@ -135,11 +136,17 @@ class AntigravityAdapter(BaseAgentAdapter):
     async def _send_cli(self, prompt: str) -> AsyncIterator[AgentEvent]:
         assert self._workdir is not None
         agy_bin = self._agy_binary or "agy"
-        command = [agy_bin, "-p", prompt]
+        command = [agy_bin, "-p", prompt, "--output-format", "stream-json"]
         if self.config.permission_profile == PermissionProfile.READ_ONLY:
             command.append("--mode=plan")
         elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:
             command.append("--mode=accept-edits")
+        elif self.config.permission_profile == PermissionProfile.TURBO:
+            command.extend(["--mode=auto", "--dangerously-skip-permissions"])
+        if self.config.model and self.config.model not in ("antigravity", "default", "gpt-4"):
+            command.extend(["--model", self.config.model])
+        if self._session_id:
+            command.extend(["--resume", self._session_id])
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -160,14 +167,89 @@ class AntigravityAdapter(BaseAgentAdapter):
         )
         if process.stdout is not None:
             async for line in process.stdout:
-                token = line.decode("utf-8", errors="replace").rstrip("\r\n")
-                if token:
+                raw = line.decode("utf-8", errors="replace").strip()
+                if not raw:
+                    continue
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
                     yield AgentEvent(
                         type=EventType.TOKEN,
                         agent_id=self.config.id,
                         task_id="",
-                        payload={"token": token},
+                        session_id=self._session_id,
+                        payload={"token": raw},
                     )
+                    continue
+
+                if not isinstance(data, dict):
+                    continue
+
+                ev_name = data.get("event")
+                if ev_name == "init" and data.get("conversation_id"):
+                    self._session_id = str(data["conversation_id"])
+                    continue
+
+                if ev_name == "step_update":
+                    step = data.get("step_update") or {}
+                    if step.get("conversation_id"):
+                        self._session_id = str(step["conversation_id"])
+                    step_type = str(step.get("step_type", ""))
+                    state = str(step.get("state", ""))
+                    thought = step.get("thinking_delta") or step.get("thought")
+                    if thought:
+                        yield AgentEvent(
+                            type=EventType.THOUGHT,
+                            agent_id=self.config.id,
+                            task_id="",
+                            session_id=self._session_id,
+                            payload={"thought": str(thought)},
+                        )
+                    text_delta = step.get("text_delta")
+                    if text_delta:
+                        yield AgentEvent(
+                            type=EventType.TOKEN,
+                            agent_id=self.config.id,
+                            task_id="",
+                            session_id=self._session_id,
+                            payload={"token": str(text_delta)},
+                        )
+                    elif step_type and step_type not in ("user_input", "agent_response"):
+                        tool_info = step.get("tool_info") if isinstance(step.get("tool_info"), dict) else {}
+                        params = tool_info.get("parameters") if isinstance(tool_info.get("parameters"), dict) else {}
+                        tool_name = str(
+                            step.get("tool_name") or tool_info.get("name") or step_type
+                        )
+                        detail = (
+                            params.get("toolSummary")
+                            or params.get("Path")
+                            or params.get("TargetFile")
+                            or params.get("AbsolutePath")
+                            or params.get("DirectoryPath")
+                            or params.get("CommandLine")
+                            or params.get("Query")
+                            or params.get("focus")
+                            or step.get("summary")
+                            or step.get("command")
+                            or step.get("path")
+                            or ""
+                        )
+                        if not detail and params:
+                            first_k, first_v = next(iter(params.items()))
+                            detail = f"{first_k}={str(first_v)[:80]}"
+                        yield AgentEvent(
+                            type=EventType.TOOL_CALL,
+                            agent_id=self.config.id,
+                            task_id="",
+                            session_id=self._session_id,
+                            payload={
+                                "tool": tool_name,
+                                "state": state,
+                                "step_index": step.get("step_index"),
+                                "duration": step.get("duration_seconds"),
+                                "detail": str(detail),
+                            },
+                        )
 
         return_code = await process.wait()
         stderr = await stderr_task if stderr_task is not None else b""

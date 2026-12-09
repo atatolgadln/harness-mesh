@@ -40,6 +40,8 @@ class CopilotAdapter(BaseAgentAdapter):
             command.append(f"--resume={resume_id}")
         else:
             command.append("--trust-folder")
+        if self.config.model and self.config.model not in ("copilot", "default", "gpt-4"):
+            command.extend(["--model", self.config.model])
         if self._mcp_config_path:
             command.extend(["--additional-mcp-config", f"@{self._mcp_config_path}"])
 
@@ -54,6 +56,8 @@ class CopilotAdapter(BaseAgentAdapter):
                     "--allow-tool=harness-mesh",
                 ]
             )
+        elif self.config.permission_profile == PermissionProfile.TURBO:
+            command.extend(["--allow-all", "--add-dir", str(self._workdir)])
         else:
             command.append("--assisted-approval")
 

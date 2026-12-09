@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 from harness_mesh.core.adapters.base import BaseAgentAdapter
-from harness_mesh.core.models import AgentConfig, AgentEvent, EventType
+from harness_mesh.core.models import AgentConfig, AgentEvent, EventType, PermissionProfile
 
 
 def _find_opencode_binary() -> str:
@@ -48,7 +49,10 @@ class OpenCodeAdapter(BaseAgentAdapter):
             raise RuntimeError(f"Agent {self.config.id} not started")
 
         opencode_bin = _find_opencode_binary()
-        command = [opencode_bin, "run", "-m", self.config.model, prompt]
+        command = [opencode_bin, "run", "--format", "json", "--thinking"]
+        if self.config.permission_profile == PermissionProfile.TURBO:
+            command.append("--auto")
+        command.extend(["-m", self.config.model, prompt])
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -68,14 +72,69 @@ class OpenCodeAdapter(BaseAgentAdapter):
         )
         if process.stdout is not None:
             async for line in process.stdout:
-                token = line.decode("utf-8", errors="replace").rstrip("\r\n")
-                if token:
+                raw = line.decode("utf-8", errors="replace").strip()
+                if not raw:
+                    continue
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
                     yield AgentEvent(
                         type=EventType.TOKEN,
                         agent_id=self.config.id,
                         task_id="",
-                        payload={"token": token},
+                        payload={"token": raw},
                     )
+                    continue
+
+                if not isinstance(data, dict):
+                    continue
+                if data.get("sessionID"):
+                    self._session_id = str(data["sessionID"])
+
+                ev_type = str(data.get("type", ""))
+                part = data.get("part") if isinstance(data.get("part"), dict) else {}
+                if ev_type in ("reasoning", "thinking"):
+                    thought = part.get("text") or data.get("text") or ""
+                    if thought:
+                        yield AgentEvent(
+                            type=EventType.THOUGHT,
+                            agent_id=self.config.id,
+                            task_id="",
+                            session_id=self._session_id,
+                            payload={"thought": str(thought)},
+                        )
+                elif ev_type in ("tool_use", "tool"):
+                    tool_name = str(part.get("tool") or part.get("name") or "tool")
+                    tool_state = part.get("state") if isinstance(part.get("state"), dict) else {}
+                    tool_input = tool_state.get("input") if isinstance(tool_state.get("input"), dict) else {}
+                    detail = (
+                        tool_input.get("filePath")
+                        or tool_input.get("path")
+                        or tool_input.get("command")
+                        or tool_state.get("title")
+                        or ""
+                    )
+                    yield AgentEvent(
+                        type=EventType.TOOL_CALL,
+                        agent_id=self.config.id,
+                        task_id="",
+                        session_id=self._session_id,
+                        payload={
+                            "tool": tool_name,
+                            "state": str(tool_state.get("status", "")),
+                            "detail": str(detail),
+                        },
+                    )
+                elif ev_type == "text":
+                    text = part.get("text") or data.get("text") or ""
+                    if text:
+                        yield AgentEvent(
+                            type=EventType.TOKEN,
+                            agent_id=self.config.id,
+                            task_id="",
+                            session_id=self._session_id,
+                            payload={"token": str(text)},
+                        )
 
         return_code = await process.wait()
         stderr = await stderr_task if stderr_task is not None else b""

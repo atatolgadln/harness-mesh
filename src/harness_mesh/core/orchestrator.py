@@ -52,10 +52,12 @@ class Orchestrator:
         db: Database | None = None,
         worktree_manager: WorktreeManager | None = None,
         guardrail_engine: GuardrailEngine | None = None,
+        mcp_config_path: str | None = None,
     ) -> None:
         self._db = db
         self._worktree_manager = worktree_manager or WorktreeManager()
         self._guardrails = guardrail_engine or GuardrailEngine()
+        self._mcp_config_path = mcp_config_path
 
         self._agents: dict[str, AgentRegistration] = {}
         self._event_listeners: list[Callable[[AgentEvent], Any]] = []
@@ -127,7 +129,10 @@ class Orchestrator:
             workdir = str(await self._worktree_manager.ensure_worktree(config.id))
 
         # Start adapter
-        await adapter.start(workdir or str(self._worktree_manager.repo_root))
+        await adapter.start(
+            workdir or str(self._worktree_manager.repo_root),
+            mcp_config_path=self._mcp_config_path,
+        )
 
         reg = AgentRegistration(
             adapter=adapter,
@@ -203,7 +208,10 @@ class Orchestrator:
         # Restart adapter in updated workdir
         if reg.adapter.is_running:
             await reg.adapter.stop()
-        await reg.adapter.start(reg.workdir or str(self._worktree_manager.repo_root))
+        await reg.adapter.start(
+            reg.workdir or str(self._worktree_manager.repo_root),
+            mcp_config_path=self._mcp_config_path,
+        )
 
         # Emit status changed event
         await self._emit(AgentEvent(

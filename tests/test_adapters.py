@@ -90,7 +90,8 @@ async def test_copilot_builds_profile_and_mcp_arguments(
     args, kwargs = calls[0]
     command = list(args)
     assert command[:5] == ["copilot", "-p", "do the task", "-s", "--trust-folder"]
-    assert command[5:7] == ["--additional-mcp-config", "@mcp.json"]
+    assert command[5:7] == ["--model", "qwen3:8b"]
+    assert command[7:9] == ["--additional-mcp-config", "@mcp.json"]
     assert all(flag in command for flag in expected_flags)
     if permission == PermissionProfile.WORKTREE_WRITE:
         assert command[command.index("--add-dir") + 1] == str(tmp_path.resolve())
@@ -190,7 +191,16 @@ async def test_opencode_uses_configured_model_and_disables_stdin(
 
     events = await _events(adapter, "answer")
 
-    assert list(calls[0][0]) == ["opencode", "run", "-m", "ollama/qwen3:8b", "answer"]
+    assert list(calls[0][0]) == [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "--thinking",
+        "-m",
+        "ollama/qwen3:8b",
+        "answer",
+    ]
     assert calls[0][1]["stdin"] == asyncio.subprocess.DEVNULL
     assert events[0].payload["token"] == "local response"
 
@@ -247,7 +257,16 @@ async def test_antigravity_falls_back_to_headless_cli_and_reports_missing_tools(
     with pytest.raises(RuntimeError, match="google-antigravity.*agy"):
         await _events(adapter, "hello")
 
-    assert list(calls[0][0]) == ["agy", "-p", "hello", "--mode=plan"]
+    assert list(calls[0][0]) == [
+        "agy",
+        "-p",
+        "hello",
+        "--output-format",
+        "stream-json",
+        "--mode=plan",
+        "--model",
+        "qwen3:8b",
+    ]
 
 
 async def test_antigravity_cli_maps_worktree_write_mode(
@@ -274,7 +293,16 @@ async def test_antigravity_cli_maps_worktree_write_mode(
 
     await _events(adapter, "edit files")
 
-    assert calls[0] == ["agy", "-p", "edit files", "--mode=accept-edits"]
+    assert calls[0] == [
+        "agy",
+        "-p",
+        "edit files",
+        "--output-format",
+        "stream-json",
+        "--mode=accept-edits",
+        "--model",
+        "qwen3:8b",
+    ]
 
 
 @pytest.mark.parametrize(

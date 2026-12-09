@@ -33,6 +33,7 @@ from harness_mesh.core.models import (
     PermissionProfile,
     TaskCard,
 )
+from harness_mesh.core.mcp_server import write_mcp_config
 from harness_mesh.core.orchestrator import Orchestrator
 from harness_mesh.core.worktree import WorktreeManager
 
@@ -221,6 +222,9 @@ class HarnessMeshApp(App[None]):
     async def on_mount(self) -> None:
         """Initialize database, register agents, and subscribe to orchestrator events."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        mcp_config_path = self.db_path.parent / "mcp_config.json"
+        write_mcp_config(self.db_path, mcp_config_path)
+        self.orchestrator._mcp_config_path = str(mcp_config_path)
         await self.orchestrator.initialize(str(self.db_path))
         self.orchestrator.subscribe(self._enqueue_event)
 

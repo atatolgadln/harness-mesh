@@ -1,0 +1,21 @@
+{
+  "name": "harness-mesh-desktop",
+  "version": "0.1.0",
+  "description": "HarnessMesh Desktop App - Multi-agent coding orchestration",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:demo": "electron . -- --demo"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  },
+  "keywords": [
+    "harness-mesh",
+    "multi-agent",
+    "coding",
+    "orchestration"
+  ],
+  "author": "",
+  "license": "MIT"
+}

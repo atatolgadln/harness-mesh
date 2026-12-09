@@ -37,9 +37,13 @@ class ClaudeCodeAdapter(BaseAgentAdapter):
             command.extend(["--permission-mode", "plan"])
         elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:
             command.extend(["--permission-mode", "acceptEdits"])
+        elif self.config.permission_profile == PermissionProfile.TURBO:
+            command.append("--dangerously-skip-permissions")
         if resume_id:
             command.extend(["--resume", resume_id])
             self._session_id = resume_id
+        if self.config.model and self.config.model not in ("claude-code", "default", "gpt-4"):
+            command.extend(["--model", self.config.model])
         if self._mcp_config_path:
             command.extend(["--mcp-config", self._mcp_config_path])
 

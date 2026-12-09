@@ -20,6 +20,7 @@ class PermissionProfile(str, Enum):
     READ_ONLY = "read_only"
     WORKTREE_WRITE = "worktree_write"
     ASK_APPROVAL = "ask_approval"
+    TURBO = "turbo"
 
 
 class AgentStatus(str, Enum):

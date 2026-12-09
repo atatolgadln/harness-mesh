@@ -32,6 +32,10 @@ ENV/
 *.sqlite
 *.sqlite3
 
+# Desktop Electron app
+desktop/node_modules/
+desktop/dist/
+
 # Testing
 .pytest_cache/
 .coverage

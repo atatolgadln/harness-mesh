@@ -254,4 +254,5 @@ class WorktreeManager:
         return permission in (
             PermissionProfile.WORKTREE_WRITE,
             PermissionProfile.ASK_APPROVAL,
+            PermissionProfile.TURBO,
         )

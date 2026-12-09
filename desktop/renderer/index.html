@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HarnessMesh</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app">
+        <!-- LEFT SIDEBAR -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h1 class="app-title">HarnessMesh</h1>
+                <span class="mode-badge" id="modeBadge">LIVE</span>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="section-header">
+                    <span class="section-title">Session</span>
+                    <span class="hop-counter" id="hopCounter">Hops: 0 / 6</span>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="section-header">
+                    <span class="section-title">Agents</span>
+                    <select class="agent-permission" id="globalPermissionSelect" aria-label="Set permission for all agents" title="Set permission for all agents">
+                        <option value="" disabled selected>All Agents…</option>
+                        <option value="read_only">All: Read Only</option>
+                        <option value="worktree_write">All: Worktree Write</option>
+                        <option value="ask_approval">All: Ask Approval</option>
+                        <option value="turbo">⚡ All: Turbo (Full)</option>
+                    </select>
+                </div>
+                <ul class="agent-roster" id="agentRoster">
+                    <!-- Populated by JS -->
+                </ul>
+            </div>
+
+            <div class="sidebar-section sidebar-actions">
+                <button class="btn btn-danger btn-block" id="killAllBtn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                        <path d="M6 8h16"></path>
+                        <path d="M10 12v8"></path>
+                        <path d="M14 12v8"></path>
+                    </svg>
+                    Kill All
+                </button>
+            </div>
+        </aside>
+
+        <!-- CENTER CHAT CANVAS -->
+        <main class="chat-canvas" id="chatCanvas">
+            <div class="chat-header">
+                <div class="chat-title">Event Stream</div>
+                <div class="guardrail-banner" id="guardrailBanner" hidden>
+                    <span class="banner-icon">⚠</span>
+                    <span class="banner-text" id="bannerText">Task paused — guardrail triggered</span>
+                    <div class="banner-actions">
+                        <button class="btn btn-primary" id="resumeBtn">Resume +4 Hops</button>
+                        <button class="btn btn-danger" id="killAllBtn2">Kill All</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chat-messages" id="chatMessages">
+                <div class="welcome-message">
+                    <svg class="welcome-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+                        <path d="M12 22V12"></path>
+                        <path d="M22 13H12"></path>
+                        <path d="M2 13h10"></path>
+                    </svg>
+                    <h2>HarnessMesh Ready</h2>
+                    <p>Connected to backend. Type a message or @mention an agent to begin.</p>
+                </div>
+            </div>
+
+            <div class="chat-input-area">
+                <div class="agent-chips" id="agentChips">
+                    <!-- Populated by JS -->
+                </div>
+                <div class="input-wrapper">
+                    <input type="text" class="chat-input" id="chatInput" placeholder="Message @agent…" autocomplete="off" spellcheck="false">
+                    <button class="btn btn-primary send-btn" id="sendBtn" aria-label="Send">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- RIGHT DIFF DRAWER -->
+        <aside class="diff-drawer" id="diffDrawer">
+            <div class="drawer-header">
+                <h2 class="drawer-title">Diff</h2>
+                <button class="icon-btn" id="closeDrawerBtn" aria-label="Close drawer">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="drawer-toolbar">
+                <select class="agent-select" id="diffAgentSelect" aria-label="Select agent for diff">
+                    <option value="">Select agent…</option>
+                </select>
+                <div class="toolbar-actions">
+                    <button class="btn btn-secondary" id="refreshDiffBtn">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M23 4v6h-6"></path>
+                            <path d="M1 20v-6h6"></path>
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                        </svg>
+                        Refresh
+                    </button>
+                    <button class="btn btn-primary" id="mergeBtn" disabled>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 3v12"></path>
+                            <path d="M3 12h18"></path>
+                            <path d="M18 18l-6-6-6 6"></path>
+                        </svg>
+                        Merge
+                    </button>
+                </div>
+            </div>
+
+            <div class="diff-content" id="diffContent">
+                <div class="diff-placeholder">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                        <polyline points="10 9 9 9 8 9"></polyline>
+                    </svg>
+                    <p>Select an agent and click Refresh to view diff</p>
+                </div>
+                <pre class="diff-pre" id="diffPre" hidden><code id="diffCode"></code></pre>
+            </div>
+        </aside>
+
+        <!-- Drawer overlay for mobile/responsive -->
+        <div class="drawer-overlay" id="drawerOverlay" hidden></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import shutil
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -67,6 +68,12 @@ class OpenCodeAdapter(BaseAgentAdapter):
                 "the 'opencode' executable is available on PATH."
             ) from exc
 
+        # Track usage metrics
+        start_time = time.monotonic()
+        input_tokens = 0
+        output_tokens = 0
+        total_tokens = 0
+
         stderr_task = (
             asyncio.create_task(process.stderr.read()) if process.stderr is not None else None
         )
@@ -90,6 +97,18 @@ class OpenCodeAdapter(BaseAgentAdapter):
                     continue
                 if data.get("sessionID"):
                     self._session_id = str(data["sessionID"])
+
+                # Track token usage from OpenCode events
+                if "usage" in data and isinstance(data["usage"], dict):
+                    usage = data["usage"]
+                    input_tokens += usage.get("input_tokens", 0) or usage.get("prompt_tokens", 0)
+                    output_tokens += usage.get("output_tokens", 0) or usage.get("completion_tokens", 0)
+                    total_tokens += usage.get("total_tokens", 0)
+                elif "tokens" in data and isinstance(data["tokens"], dict):
+                    tokens = data["tokens"]
+                    input_tokens += tokens.get("input", 0) or tokens.get("prompt", 0)
+                    output_tokens += tokens.get("output", 0) or tokens.get("completion", 0)
+                    total_tokens += tokens.get("total", 0)
 
                 ev_type = str(data.get("type", ""))
                 part = data.get("part") if isinstance(data.get("part"), dict) else {}
@@ -144,6 +163,22 @@ class OpenCodeAdapter(BaseAgentAdapter):
                 f"OpenCode CLI exited with status {return_code}"
                 + (f": {detail}" if detail else "")
             )
+
+        # Emit usage metrics on successful completion
+        elapsed_ms = int((time.monotonic() - start_time) * 1000)
+        usage_payload = {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens,
+            "elapsed_ms": elapsed_ms,
+        }
+        yield AgentEvent(
+            type=EventType.STATUS_CHANGED,
+            agent_id=self.config.id,
+            task_id="",
+            session_id=self._session_id,
+            payload={"usage": usage_payload},
+        )
 
     async def stop(self) -> None:
         self._running = False

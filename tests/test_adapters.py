@@ -369,3 +369,64 @@ async def test_antigravity_sdk_applies_profile_capabilities_in_workspace(
     assert agent_config.kwargs["workspaces"] == [str(tmp_path.resolve())]
     assert events[0].payload["token"] == "sdk response"
     await adapter.stop()
+
+
+async def test_opencode_adapter_emits_usage_and_elapsed_ms(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Test that OpenCodeAdapter emits usage metrics and elapsed_ms on completion."""
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    # Simulate OpenCode JSON output with usage events
+    stdout_lines = [
+        b'{"type":"text","part":{"text":"Hello"}}\n',
+        b'{"type":"usage","usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150}}\n',
+        b'{"type":"usage","usage":{"input_tokens":20,"output_tokens":30,"total_tokens":50}}\n',
+    ]
+
+    async def create_process(*args: Any, **kwargs: Any) -> _Process:
+        calls.append((args, kwargs))
+        return _Process(stdout_lines, returncode=0)
+
+    monkeypatch.setattr(
+        "harness_mesh.core.adapters.opencode._find_opencode_binary", lambda: "opencode"
+    )
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    adapter = OpenCodeAdapter(_config(model="test-model"))
+    await adapter.start(str(tmp_path))
+
+    events = await _events(adapter, "test prompt")
+
+    # Verify command was constructed correctly
+    assert list(calls[0][0])[:6] == [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "--thinking",
+        "-m",
+    ]
+    assert calls[0][0][6] == "test-model"
+
+    # Collect all events
+    token_events = [e for e in events if e.type == EventType.TOKEN]
+    status_events = [e for e in events if e.type == EventType.STATUS_CHANGED]
+
+    # Should have token events
+    assert len(token_events) >= 1
+    assert token_events[0].payload["token"] == "Hello"
+
+    # Should have exactly one STATUS_CHANGED event with usage payload (no "status" key)
+    assert len(status_events) == 1
+    usage_event = status_events[0]
+    assert usage_event.type == EventType.STATUS_CHANGED
+    assert "usage" in usage_event.payload
+    assert "status" not in usage_event.payload  # Must NOT have "status" key
+
+    usage = usage_event.payload["usage"]
+    assert usage["input_tokens"] == 120  # 100 + 20
+    assert usage["output_tokens"] == 80  # 50 + 30
+    assert usage["total_tokens"] == 200  # 150 + 50
+    assert "elapsed_ms" in usage
+    assert isinstance(usage["elapsed_ms"], int)
+    assert usage["elapsed_ms"] >= 0

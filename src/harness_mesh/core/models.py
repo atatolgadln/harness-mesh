@@ -7,7 +7,7 @@ including agents, tasks, messages, events, and guardrail results.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, Literal
 
@@ -89,7 +89,7 @@ class Message(BaseModel):
     content: str = Field(..., description="Message content")
     hop_count: int = Field(default=0, ge=0, description="Number of hops in this conversation")
     read_by: set[str] = Field(default_factory=set, description="Agent IDs that have read this")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def is_unread_by(self, agent_id: str) -> bool:
@@ -110,8 +110,8 @@ class TaskCard(BaseModel):
     max_hops: int = Field(default=6, ge=1, le=50, description="Max hops before approval")
     paused_reason: str | None = Field(default=None, description="Reason if paused")
     assigned_agents: list[str] = Field(default_factory=list, description="Agent IDs assigned")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -122,7 +122,7 @@ class AgentEvent(BaseModel):
     agent_id: str
     task_id: str
     payload: dict[str, Any] = Field(default_factory=dict)
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     session_id: str | None = Field(default=None, description="Session identifier")
 
 
@@ -134,7 +134,7 @@ class ApprovalRequest(BaseModel):
     agent_id: str
     action: str = Field(..., description="Description of action requiring approval")
     details: dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     resolved_at: datetime | None = None
     approved: bool | None = None
     resolved_by: str | None = None

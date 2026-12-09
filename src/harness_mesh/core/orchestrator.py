@@ -11,6 +11,7 @@ import re
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Callable
 
 from harness_mesh.core.adapters.base import BaseAgentAdapter
@@ -289,7 +290,7 @@ class Orchestrator:
 
         task.status = "paused"
         task.paused_reason = reason
-        task.updated_at = __import__("datetime").datetime.utcnow()
+        task.updated_at = datetime.now(UTC)
 
         await self._db.update_task(task)
 
@@ -318,7 +319,7 @@ class Orchestrator:
         task.status = "active"
         task.paused_reason = None
         task.max_hops += extra_hops
-        task.updated_at = __import__("datetime").datetime.utcnow()
+        task.updated_at = datetime.now(UTC)
 
         await self._db.update_task(task)
 
@@ -478,7 +479,7 @@ class Orchestrator:
 
         # Update hop count
         task.hop_count += 1
-        task.updated_at = __import__("datetime").datetime.utcnow()
+        task.updated_at = datetime.now(UTC)
         await self._db.update_task(task)
 
         # Auto-handoff: if no explicit MESSAGE_POSTED was emitted, scan accumulated text for peer mentions
@@ -669,7 +670,7 @@ class Orchestrator:
 
         approval = self._approval_queue[approval_id]
         approval.approved = approved
-        approval.resolved_at = __import__("datetime").datetime.utcnow()
+        approval.resolved_at = datetime.now(UTC)
         approval.resolved_by = resolved_by
 
         event = self._approval_events.get(approval_id)

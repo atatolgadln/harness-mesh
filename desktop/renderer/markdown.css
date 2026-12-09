@@ -1,0 +1,200 @@
+/**
+ * HarnessMarkdown - Dark Theme Styles
+ * Uses CSS variables from styles.css: --bg-primary, --bg-secondary, --border-color,
+ * --text-primary, --text-secondary, --accent-primary, --font-mono, --radius-sm
+ */
+
+.harness-markdown {
+  color: var(--text-primary);
+  font-family: inherit;
+  line-height: 1.6;
+}
+
+/* Headings */
+.harness-markdown h1,
+.harness-markdown h2,
+.harness-markdown h3,
+.harness-markdown h4 {
+  margin: 1.25rem 0 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.harness-markdown h1 { font-size: 1.75rem; }
+.harness-markdown h2 { font-size: 1.5rem; }
+.harness-markdown h3 { font-size: 1.25rem; }
+.harness-markdown h4 { font-size: 1.1rem; }
+
+/* Paragraphs */
+.harness-markdown p {
+  margin: 0.75rem 0;
+  color: var(--text-primary);
+}
+
+/* Links */
+.harness-markdown a {
+  color: var(--accent-primary);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+.harness-markdown a:hover {
+  border-bottom-color: var(--accent-primary);
+}
+
+/* Bold & Italic */
+.harness-markdown strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.harness-markdown em {
+  font-style: italic;
+}
+
+/* Inline code */
+.harness-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--bg-secondary);
+  color: var(--accent-primary);
+  padding: 0.15em 0.4em;
+  border-radius: var(--radius-sm);
+}
+
+/* Lists */
+.harness-markdown ul,
+.harness-markdown ol {
+  margin: 0.75rem 0;
+  padding-left: 1.5rem;
+}
+
+.harness-markdown li {
+  margin: 0.25rem 0;
+  color: var(--text-primary);
+}
+
+.harness-markdown li::marker {
+  color: var(--text-secondary);
+}
+
+/* Tables */
+.harness-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+
+.harness-markdown th,
+.harness-markdown td {
+  border: 1px solid var(--border-color);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.harness-markdown th {
+  background: var(--bg-secondary);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.harness-markdown td {
+  color: var(--text-primary);
+}
+
+.harness-markdown tr:nth-child(even) td {
+  background: var(--bg-secondary);
+}
+
+/* Code blocks */
+.harness-markdown .code-block-wrapper {
+  margin: 1rem 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.harness-markdown .code-block-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.8rem;
+}
+
+.harness-markdown .code-lang {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  text-transform: lowercase;
+}
+
+.harness-markdown .code-copy-btn {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+
+.harness-markdown .code-copy-btn:hover {
+  background: var(--bg-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.harness-markdown .code-copy-btn:focus {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.harness-markdown .code-copy-btn.copied {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--bg-primary);
+}
+
+.harness-markdown pre {
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  background: transparent;
+}
+
+.harness-markdown pre code {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Horizontal rule */
+.harness-markdown hr {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 1.5rem 0;
+}
+
+/* Blockquotes */
+.harness-markdown blockquote {
+  margin: 1rem 0;
+  padding: 0.5rem 1rem;
+  border-left: 3px solid var(--accent-primary);
+  background: var(--bg-secondary);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-secondary);
+  font-style: italic;
+}

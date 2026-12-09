@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -33,13 +33,13 @@ class CopilotAdapter(BaseAgentAdapter):
         resume_id = session_id or self._session_id
         if resume_id:
             self._session_id = resume_id
-        else:
-            self._session_id = str(uuid.uuid4())
 
-        command = ["copilot", "-p", prompt, "--trust-folder", "-s"]
-        command.append(
-            f"--resume={resume_id}" if resume_id else f"--session-id={self._session_id}"
-        )
+        copilot_bin = shutil.which("copilot") or "copilot"
+        command = [copilot_bin, "-p", prompt, "-s"]
+        if resume_id:
+            command.append(f"--resume={resume_id}")
+        else:
+            command.append("--trust-folder")
         if self._mcp_config_path:
             command.extend(["--additional-mcp-config", f"@{self._mcp_config_path}"])
 

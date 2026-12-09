@@ -3,11 +3,31 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 from harness_mesh.core.adapters.base import BaseAgentAdapter
 from harness_mesh.core.models import AgentConfig, AgentEvent, EventType
+
+
+def _find_opencode_binary() -> str:
+    """Resolve the native ``opencode.exe`` on Windows (avoiding .CMD multiline bugs)."""
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        native = (
+            Path(appdata)
+            / "npm"
+            / "node_modules"
+            / "@opencode"
+            / "cli"
+            / "bin"
+            / "opencode.exe"
+        )
+        if native.is_file():
+            return str(native)
+    return shutil.which("opencode") or "opencode"
 
 
 class OpenCodeAdapter(BaseAgentAdapter):
@@ -27,7 +47,8 @@ class OpenCodeAdapter(BaseAgentAdapter):
         if not self._running or self._workdir is None:
             raise RuntimeError(f"Agent {self.config.id} not started")
 
-        command = ["opencode", "run", "-m", self.config.model, prompt]
+        opencode_bin = _find_opencode_binary()
+        command = [opencode_bin, "run", "-m", self.config.model, prompt]
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,

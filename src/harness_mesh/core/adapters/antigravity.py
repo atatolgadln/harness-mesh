@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import os
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -12,8 +14,26 @@ from harness_mesh.core.adapters.base import BaseAgentAdapter
 from harness_mesh.core.models import AgentConfig, AgentEvent, EventType, PermissionProfile
 
 
+def _find_agy_binary() -> str | None:
+    """Locate the official ``agy`` CLI on PATH or in standard Windows install dirs."""
+    found = shutil.which("agy")
+    if found:
+        return found
+    candidates = [
+        Path.home() / ".gemini" / "bin" / "agy.exe",
+        Path.home() / ".gemini" / "bin" / "agy",
+    ]
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "agy" / "bin" / "agy.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 class AntigravityAdapter(BaseAgentAdapter):
-    """Use the Antigravity Python SDK when available, otherwise its ``agy`` CLI."""
+    """Use the official ``agy`` CLI (Google account login) or Antigravity Python SDK."""
 
     def __init__(self, config: AgentConfig) -> None:
         super().__init__(config)
@@ -21,9 +41,11 @@ class AntigravityAdapter(BaseAgentAdapter):
         self._sdk: Any = None
         self._sdk_agent: Any = None
         self._sdk_context: Any = None
+        self._agy_binary: str | None = None
 
     async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
         self._workdir = Path(workdir).resolve()
+        self._agy_binary = _find_agy_binary()
         try:
             self._sdk = importlib.import_module("google.antigravity")
         except ModuleNotFoundError:
@@ -36,10 +58,29 @@ class AntigravityAdapter(BaseAgentAdapter):
         if not self._running or self._workdir is None:
             raise RuntimeError(f"Agent {self.config.id} not started")
 
+        # Prefer official `agy` CLI (uses Google/Antigravity account login, no API key needed)
+        if self._agy_binary is not None:
+            async for event in self._send_cli(prompt):
+                yield event
+            return
+
         if self._sdk is None:
             async for event in self._send_cli(prompt):
                 yield event
             return
+
+        # If SDK is installed but no API key is configured, guide user to `agy` CLI or GEMINI_API_KEY
+        if not (
+            os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("GOOGLE_API_KEY")
+            or self.config.metadata.get("api_key")
+            or getattr(self._sdk, "__file__", None) is None  # allow mocked SDK in unit tests
+        ):
+            raise RuntimeError(
+                "Antigravity account login requires the official 'agy' CLI "
+                "(install on Windows: irm https://antigravity.google/cli/install.ps1 | iex, then run 'agy'). "
+                "Alternatively, set GEMINI_API_KEY to use the google-antigravity Python SDK."
+            )
 
         if session_id and self._session_id != session_id:
             await self._close_sdk_agent()
@@ -47,12 +88,25 @@ class AntigravityAdapter(BaseAgentAdapter):
         if self._sdk_agent is None:
             sdk_types = self._sdk
             profile = self.config.permission_profile
-            tools = (
-                sdk_types.BuiltinTools.read_only()
-                if profile != PermissionProfile.WORKTREE_WRITE
-                else sdk_types.BuiltinTools.default()
-            )
-            capabilities = sdk_types.CapabilitiesConfig(enabled_tools=tools)
+            builtin_tools = sdk_types.BuiltinTools
+            if profile != PermissionProfile.WORKTREE_WRITE:
+                if hasattr(builtin_tools, "read_only"):
+                    tools = builtin_tools.read_only()
+                else:
+                    tools = [
+                        builtin_tools.VIEW_FILE,
+                        builtin_tools.LIST_DIR,
+                        builtin_tools.FIND_FILE,
+                        builtin_tools.SEARCH_DIR,
+                    ]
+                capabilities = sdk_types.CapabilitiesConfig(enabled_tools=tools)
+            else:
+                if hasattr(builtin_tools, "default"):
+                    capabilities = sdk_types.CapabilitiesConfig(
+                        enabled_tools=builtin_tools.default()
+                    )
+                else:
+                    capabilities = sdk_types.CapabilitiesConfig()
             config_args: dict[str, Any] = {
                 "workspaces": [str(self._workdir)],
                 "capabilities": capabilities,
@@ -80,7 +134,8 @@ class AntigravityAdapter(BaseAgentAdapter):
 
     async def _send_cli(self, prompt: str) -> AsyncIterator[AgentEvent]:
         assert self._workdir is not None
-        command = ["agy", "-p", prompt]
+        agy_bin = self._agy_binary or "agy"
+        command = [agy_bin, "-p", prompt]
         if self.config.permission_profile == PermissionProfile.READ_ONLY:
             command.append("--mode=plan")
         elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:

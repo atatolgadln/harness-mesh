@@ -81,6 +81,7 @@ async def test_copilot_builds_profile_and_mcp_arguments(
         calls.append((args, kwargs))
         return _Process([b"response line\n"])
 
+    monkeypatch.setattr("harness_mesh.core.adapters.copilot.shutil.which", lambda _name: None)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
     adapter = CopilotAdapter(_config(permission))
     await adapter.start(str(tmp_path), "mcp.json")
@@ -88,9 +89,8 @@ async def test_copilot_builds_profile_and_mcp_arguments(
 
     args, kwargs = calls[0]
     command = list(args)
-    assert command[:5] == ["copilot", "-p", "do the task", "--trust-folder", "-s"]
-    assert command[5].startswith("--session-id=")
-    assert command[6:8] == ["--additional-mcp-config", "@mcp.json"]
+    assert command[:5] == ["copilot", "-p", "do the task", "-s", "--trust-folder"]
+    assert command[5:7] == ["--additional-mcp-config", "@mcp.json"]
     assert all(flag in command for flag in expected_flags)
     if permission == PermissionProfile.WORKTREE_WRITE:
         assert command[command.index("--add-dir") + 1] == str(tmp_path.resolve())
@@ -181,6 +181,9 @@ async def test_opencode_uses_configured_model_and_disables_stdin(
         calls.append((args, kwargs))
         return _Process([b"local response\n"])
 
+    monkeypatch.setattr(
+        "harness_mesh.core.adapters.opencode._find_opencode_binary", lambda: "opencode"
+    )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
     adapter = OpenCodeAdapter(_config(model="ollama/qwen3:8b"))
     await adapter.start(str(tmp_path))
@@ -232,6 +235,9 @@ async def test_antigravity_falls_back_to_headless_cli_and_reports_missing_tools(
         raise FileNotFoundError("agy")
 
     monkeypatch.setattr(
+        "harness_mesh.core.adapters.antigravity._find_agy_binary", lambda: None
+    )
+    monkeypatch.setattr(
         "harness_mesh.core.adapters.antigravity.importlib.import_module", sdk_missing
     )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", missing_cli)
@@ -256,6 +262,9 @@ async def test_antigravity_cli_maps_worktree_write_mode(
         calls.append(list(args))
         return _Process()
 
+    monkeypatch.setattr(
+        "harness_mesh.core.adapters.antigravity._find_agy_binary", lambda: None
+    )
     monkeypatch.setattr(
         "harness_mesh.core.adapters.antigravity.importlib.import_module", sdk_missing
     )
@@ -313,6 +322,9 @@ async def test_antigravity_sdk_applies_profile_capabilities_in_workspace(
             read_only=lambda: ["read"],
             default=lambda: ["read", "write"],
         ),
+    )
+    monkeypatch.setattr(
+        "harness_mesh.core.adapters.antigravity._find_agy_binary", lambda: None
     )
     monkeypatch.setattr(
         "harness_mesh.core.adapters.antigravity.importlib.import_module",

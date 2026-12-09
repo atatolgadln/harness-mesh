@@ -24,17 +24,17 @@
 
 ## Upcoming Phases
 
-### Phase 5 — Daily Usability & UX Polish (Current Focus)
-1. **Open Repo / Workspace Picker (`desktop/` + `server/api.py`):**
-   - Add an "Open Repo" button in the sidebar/header using Electron's native folder picker (`dialog.showOpenDialog`) and a `POST /api/workspace` endpoint to switch the active Git repository cleanly without restarting the app.
-2. **Markdown Rendering & Code Copy Buttons (`desktop/renderer/`):**
-   - Render headings, bold/italic, bullet lists, tables, and fenced code blocks cleanly in chat messages with one-click "Copy" buttons on code blocks.
-3. **Session History & Task Switcher (`server/api.py` + `desktop/renderer/`):**
-   - Expose `GET /api/tasks` and `GET /api/tasks/{task_id}/messages` from SQLite so users can view past sessions, switch tasks, or start a "New Session" from the sidebar.
-4. **Live Thinking & Usage Bar (`antigravity.py`, `opencode.py`, `desktop/renderer/`):**
-   - Surface token usage / elapsed duration badges on completed agent cards and allow toggling auto-diff refresh.
-5. **Cleanup Python 3.13 Deprecation Warnings (`models.py`, `db.py`, `orchestrator.py`):**
-   - Replace `datetime.utcnow()` with timezone-aware `datetime.now(UTC)` so `pytest` runs with zero warnings.
+### Phase 5 — Daily Usability & UX Polish ✅
+1. **Open Repo / Workspace Picker (`desktop/` + `server/api.py`):** ✅
+   - Added an "Open Repo" button in the sidebar using Electron's native folder picker (`dialog.showOpenDialog`) and a `POST /api/workspace` endpoint to switch the active Git repository cleanly without restarting the app.
+2. **Markdown Rendering & Code Copy Buttons (`desktop/renderer/`):** ✅
+   - Added zero-dependency XSS-safe `markdown.js` + `markdown.css` rendering headings, bold/italic, bullet/ordered lists, GFM tables, safe links, and fenced code blocks with one-click "Copy" buttons.
+3. **Session History & Task Switcher (`server/api.py` + `desktop/renderer/`):** ✅
+   - Exposed `GET /api/tasks`, `POST /api/tasks`, `GET /api/tasks/{task_id}/messages`, and `POST /api/tasks/{task_id}/select` from SQLite with a sidebar session switcher and "+ New" button.
+4. **Live Thinking & Usage Bar (`antigravity.py`, `opencode.py`, `desktop/renderer/`):** ✅
+   - Surfaced token usage / elapsed duration badges on completed agent cards and added an Auto-refresh toggle to the Diff drawer.
+5. **Cleanup Python 3.13 Deprecation Warnings (`models.py`, `db.py`, `orchestrator.py`):** ✅
+   - Replaced `datetime.utcnow()` with timezone-aware `datetime.now(UTC)` and configured `asyncio_default_fixture_loop_scope = "function"` so `pytest` runs with zero warnings.
 
 ### Phase 6 — Packaging & Portfolio Release
 1. **Windows Installer Packaging:** Configure `electron-builder` in `desktop/package.json` to produce a standalone Windows installer / portable `.exe`.

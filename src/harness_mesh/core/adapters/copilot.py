@@ -1,0 +1,101 @@
+"""Adapter for the official GitHub Copilot CLI."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+from harness_mesh.core.adapters.base import BaseAgentAdapter
+from harness_mesh.core.models import AgentConfig, AgentEvent, EventType, PermissionProfile
+
+
+class CopilotAdapter(BaseAgentAdapter):
+    """Run Copilot CLI prompts and stream its output."""
+
+    def __init__(self, config: AgentConfig) -> None:
+        super().__init__(config)
+        self._workdir: Path | None = None
+        self._mcp_config_path: str | None = None
+
+    async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
+        self._workdir = Path(workdir).resolve()
+        self._mcp_config_path = mcp_config_path
+        self._running = True
+
+    async def send(
+        self, prompt: str, session_id: str | None = None
+    ) -> AsyncIterator[AgentEvent]:
+        if not self._running or self._workdir is None:
+            raise RuntimeError(f"Agent {self.config.id} not started")
+
+        resume_id = session_id or self._session_id
+        if resume_id:
+            self._session_id = resume_id
+        else:
+            self._session_id = str(uuid.uuid4())
+
+        command = ["copilot", "-p", prompt, "--trust-folder", "-s"]
+        command.append(
+            f"--resume={resume_id}" if resume_id else f"--session-id={self._session_id}"
+        )
+        if self._mcp_config_path:
+            command.extend(["--additional-mcp-config", f"@{self._mcp_config_path}"])
+
+        if self.config.permission_profile == PermissionProfile.READ_ONLY:
+            command.append("--allow-tool=harness-mesh")
+        elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:
+            command.extend(
+                [
+                    "--allow-tool=write",
+                    "--add-dir",
+                    str(self._workdir),
+                    "--allow-tool=harness-mesh",
+                ]
+            )
+        else:
+            command.append("--assisted-approval")
+
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=str(self._workdir),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                "GitHub Copilot CLI 'copilot' was not found. Install the official "
+                "GitHub Copilot CLI and ensure it is available on PATH."
+            ) from exc
+
+        stderr_task = (
+            asyncio.create_task(process.stderr.read()) if process.stderr is not None else None
+        )
+        if process.stdout is not None:
+            async for line in process.stdout:
+                token = line.decode("utf-8", errors="replace").rstrip("\r\n")
+                if token:
+                    yield AgentEvent(
+                        type=EventType.TOKEN,
+                        agent_id=self.config.id,
+                        task_id="",
+                        session_id=self._session_id,
+                        payload={"token": token},
+                    )
+
+        return_code = await process.wait()
+        stderr = await stderr_task if stderr_task is not None else b""
+        if return_code:
+            detail = stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                f"Copilot CLI exited with status {return_code}"
+                + (f": {detail}" if detail else "")
+            )
+
+    async def stop(self) -> None:
+        self._running = False
+        self._workdir = None
+        self._mcp_config_path = None

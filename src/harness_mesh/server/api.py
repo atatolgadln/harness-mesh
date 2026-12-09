@@ -105,6 +105,16 @@ class ResumeRequest(BaseModel):
     extra_hops: int = Field(default=4, ge=1, le=20)
 
 
+class WorkspaceRequest(BaseModel):
+    """Switch active workspace repository request."""
+    path: str = Field(..., min_length=1, description="Absolute path to repository folder")
+
+
+class NewTaskRequest(BaseModel):
+    """Create a new interactive session task."""
+    title: str = Field(default="Interactive Session", min_length=1, max_length=120)
+
+
 class AgentState(BaseModel):
     """Agent state for API responses."""
     id: str
@@ -216,49 +226,71 @@ async def _register_live_agents(orchestrator: Orchestrator) -> None:
         await orchestrator.register_agent(cfg, adapter_cls(cfg))
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Application lifespan: initialize and shutdown Orchestrator."""
+async def _broadcast_raw(message: dict[str, Any]) -> None:
+    """Broadcast a raw JSON payload to all connected WebSocket clients."""
+    if not _websocket_clients:
+        return
+
+    dead_clients = set()
+    for ws in _websocket_clients:
+        try:
+            await ws.send_json(message)
+        except Exception:
+            dead_clients.add(ws)
+
+    _websocket_clients.difference_update(dead_clients)
+
+
+async def _initialize_workspace(repo_path: Path, demo_mode: bool) -> None:
+    """Initialize (or re-initialize) database, orchestrator, agents, and active task."""
     global _orchestrator, _active_task, _repo_path, _demo_mode
 
-    # Initialize database (create fresh instance to avoid global singleton conflicts)
-    db_path = _repo_path / ".harness" / "harness.db" if _repo_path else Path(".harness/harness.db")
+    if _orchestrator is not None:
+        await _orchestrator.shutdown()
+        _orchestrator = None
+    _active_task = None
+
+    _repo_path = repo_path.resolve()
+    _demo_mode = demo_mode
+
+    db_path = _repo_path / ".harness" / "harness.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
     db = Database(str(db_path))
     await db.init()
 
-    # Initialize worktree manager
-    worktree_manager = WorktreeManager(_repo_path) if _repo_path else WorktreeManager()
+    worktree_manager = WorktreeManager(_repo_path)
 
-    # Generate local MCP config so CLI agents (Copilot, Claude, etc.) can message via MCP
     mcp_config_path = db_path.parent / "mcp_config.json"
     write_mcp_config(db_path, mcp_config_path)
 
-    # Create orchestrator
     _orchestrator = Orchestrator(
         db=db,
         worktree_manager=worktree_manager,
         mcp_config_path=str(mcp_config_path),
     )
     await _orchestrator.initialize(str(db_path))
-
-    # Subscribe to events for WebSocket broadcasting
     _orchestrator.subscribe(_broadcast_event)
 
-    # Register agents
     if _demo_mode:
         await _register_demo_agents(_orchestrator)
     else:
         await _register_live_agents(_orchestrator)
 
-    # Create active task
     agent_ids = [reg.config.id for reg in _orchestrator.list_agents()]
     _active_task = await _orchestrator.create_task(
         title="Interactive Session",
-        description=f"Workspace: {_repo_path or Path.cwd()}",
+        description=f"Workspace: {_repo_path}",
         assigned_agents=agent_ids,
         max_hops=6,
     )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan: initialize and shutdown Orchestrator."""
+    global _orchestrator, _active_task, _repo_path, _demo_mode
+
+    await _initialize_workspace(_repo_path or Path.cwd(), _demo_mode)
 
     yield
 
@@ -488,6 +520,99 @@ def create_app(
 
         await _orchestrator.kill_all()
         return JSONResponse({"status": "killed"})
+
+    @app.post("/api/workspace", response_model=StateResponse)
+    async def switch_workspace(request: WorkspaceRequest) -> StateResponse:
+        """Switch the active Git repository / workspace cleanly without restarting."""
+        target = Path(request.path).expanduser()
+        if not target.exists() or not target.is_dir():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Workspace path does not exist or is not a directory: {request.path}",
+            )
+        if not (target / ".git").exists():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Selected folder is not a Git repository (missing .git): {request.path}",
+            )
+
+        await _initialize_workspace(target.resolve(), _demo_mode)
+        state = await get_state()
+        await _broadcast_raw({"type": "state", "payload": state.model_dump(mode="json")})
+        return state
+
+    @app.get("/api/tasks")
+    async def list_tasks(limit: int = 30) -> JSONResponse:
+        """List recent sessions/tasks from SQLite."""
+        if not _orchestrator or not _orchestrator._db:
+            raise HTTPException(status_code=503, detail="Server not initialized")
+
+        tasks = await _orchestrator._db.list_tasks()
+        tasks.sort(key=lambda t: t.created_at, reverse=True)
+        limited = tasks[: max(1, min(limit, 100))]
+        return JSONResponse({
+            "active_task_id": _active_task.id if _active_task else None,
+            "tasks": [t.model_dump(mode="json") for t in limited],
+        })
+
+    @app.post("/api/tasks")
+    async def create_new_task(request: NewTaskRequest | None = None) -> JSONResponse:
+        """Start a brand-new session task and switch to it."""
+        global _active_task
+        if not _orchestrator:
+            raise HTTPException(status_code=503, detail="Server not initialized")
+
+        title = (request.title if request else "Interactive Session").strip() or "Interactive Session"
+        agent_ids = [reg.config.id for reg in _orchestrator.list_agents()]
+        _active_task = await _orchestrator.create_task(
+            title=title,
+            description=f"Workspace: {_repo_path or Path.cwd()}",
+            assigned_agents=agent_ids,
+            max_hops=6,
+        )
+        state = await get_state()
+        await _broadcast_raw({"type": "state", "payload": state.model_dump(mode="json")})
+        return JSONResponse({
+            "task": _active_task.model_dump(mode="json"),
+            "state": state.model_dump(mode="json"),
+        })
+
+    @app.get("/api/tasks/{task_id}/messages")
+    async def get_task_messages(task_id: str, limit: int = 200) -> JSONResponse:
+        """Retrieve persisted messages for a specific task/session."""
+        if not _orchestrator or not _orchestrator._db:
+            raise HTTPException(status_code=503, detail="Server not initialized")
+
+        task = await _orchestrator._db.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found")
+
+        messages = await _orchestrator._db.list_messages(task_id, limit=max(1, min(limit, 500)))
+        return JSONResponse({
+            "task": task.model_dump(mode="json"),
+            "messages": [m.model_dump(mode="json") for m in messages],
+        })
+
+    @app.post("/api/tasks/{task_id}/select")
+    async def select_task(task_id: str) -> JSONResponse:
+        """Switch the active session to an existing task from SQLite."""
+        global _active_task
+        if not _orchestrator or not _orchestrator._db:
+            raise HTTPException(status_code=503, detail="Server not initialized")
+
+        task = await _orchestrator._db.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found")
+
+        _active_task = task
+        messages = await _orchestrator._db.list_messages(task_id, limit=200)
+        state = await get_state()
+        await _broadcast_raw({"type": "state", "payload": state.model_dump(mode="json")})
+        return JSONResponse({
+            "task": task.model_dump(mode="json"),
+            "messages": [m.model_dump(mode="json") for m in messages],
+            "state": state.model_dump(mode="json"),
+        })
 
     # WebSocket endpoint
     @app.websocket("/ws/events")

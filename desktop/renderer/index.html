@@ -17,9 +17,23 @@
 
             <div class="sidebar-section">
                 <div class="section-header">
-                    <span class="section-title">Session</span>
-                    <span class="hop-counter" id="hopCounter">Hops: 0 / 6</span>
+                    <span class="section-title">Workspace</span>
+                    <button class="btn btn-secondary btn-xs" id="openRepoBtn" title="Switch active Git repository">Open Repo</button>
                 </div>
+                <div class="workspace-path" id="workspacePath" title="">Loading…</div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="section-header">
+                    <span class="section-title">Session</span>
+                    <div class="section-actions">
+                        <span class="hop-counter" id="hopCounter">Hops: 0 / 6</span>
+                        <button class="btn btn-secondary btn-xs" id="newSessionBtn" title="Start a new session">+ New</button>
+                    </div>
+                </div>
+                <select class="session-select" id="taskHistorySelect" aria-label="Switch session history">
+                    <option value="">Current Session</option>
+                </select>
             </div>
 
             <div class="sidebar-section">
@@ -111,6 +125,10 @@
                     <option value="">Select agent…</option>
                 </select>
                 <div class="toolbar-actions">
+                    <label class="auto-diff-toggle" title="Automatically refresh diff when an agent edits files or finishes">
+                        <input type="checkbox" id="autoDiffToggle" checked>
+                        <span>Auto</span>
+                    </label>
                     <button class="btn btn-secondary" id="refreshDiffBtn">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M23 4v6h-6"></path>

@@ -3,7 +3,7 @@
  * Spawns Python FastAPI server, waits for health, opens BrowserWindow.
  */
 
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -231,12 +231,24 @@ app.on('activate', () => {
     }
 });
 
-// IPC handlers for renderer communication (if needed)
+// IPC handlers for renderer communication
 ipcMain.handle('get-config', () => ({
     apiBase: `http://${SERVER_HOST}:${SERVER_PORT}`,
     wsUrl: `ws://${SERVER_HOST}:${SERVER_PORT}/ws/events`,
     demoMode: process.argv.includes('--demo')
 }));
+
+ipcMain.handle('pick-workspace-folder', async () => {
+    const win = mainWindow || BrowserWindow.getFocusedWindow();
+    const result = await dialog.showOpenDialog(win || undefined, {
+        title: 'Open Git Repository / Workspace',
+        properties: ['openDirectory']
+    });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+        return null;
+    }
+    return result.filePaths[0];
+});
 
 // Prevent multiple instances
 const gotTheLock = app.requestSingleInstanceLock();

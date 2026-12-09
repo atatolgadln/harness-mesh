@@ -16,13 +16,16 @@
 
     const state = {
         mode: 'live',
+        repo: '',
         agents: [],
         activeTask: null,
+        tasks: [],
         hopCount: 0,
         maxHops: 6,
         ws: null,
         wsReconnectAttempts: 0,
         selectedDiffAgent: null,
+        autoDiffRefresh: localStorage.getItem('harness_auto_diff') !== 'false',
         isConnected: false
     };
 
@@ -32,7 +35,11 @@
     const els = {
         // Sidebar
         modeBadge: document.getElementById('modeBadge'),
+        workspacePath: document.getElementById('workspacePath'),
+        openRepoBtn: document.getElementById('openRepoBtn'),
         hopCounter: document.getElementById('hopCounter'),
+        newSessionBtn: document.getElementById('newSessionBtn'),
+        taskHistorySelect: document.getElementById('taskHistorySelect'),
         globalPermissionSelect: document.getElementById('globalPermissionSelect'),
         agentRoster: document.getElementById('agentRoster'),
         killAllBtn: document.getElementById('killAllBtn'),
@@ -52,6 +59,7 @@
         closeDrawerBtn: document.getElementById('closeDrawerBtn'),
         drawerOverlay: document.getElementById('drawerOverlay'),
         diffAgentSelect: document.getElementById('diffAgentSelect'),
+        autoDiffToggle: document.getElementById('autoDiffToggle'),
         refreshDiffBtn: document.getElementById('refreshDiffBtn'),
         mergeBtn: document.getElementById('mergeBtn'),
         diffContent: document.getElementById('diffContent'),
@@ -168,21 +176,189 @@
 
     function handleStatePayload(payload) {
         state.mode = payload.mode || 'live';
+        state.repo = payload.repo || '';
         state.agents = payload.agents || [];
         state.activeTask = payload.active_task || null;
 
         updateModeBadge();
+        updateWorkspaceDisplay();
         updateAgentRoster();
         updateAgentChips();
         updateDiffAgentSelect();
         updateHopCounter();
         updateGuardrailBanner();
+        loadTaskHistory().catch(() => {});
+    }
+
+    function updateWorkspaceDisplay() {
+        if (!els.workspacePath) return;
+        const full = state.repo || '';
+        const parts = full.replace(/\\/g, '/').split('/').filter(Boolean);
+        const shortName = parts.length ? parts[parts.length - 1] : (full || 'No workspace');
+        els.workspacePath.textContent = shortName;
+        els.workspacePath.title = full;
+    }
+
+    async function loadTaskHistory() {
+        if (!els.taskHistorySelect) return;
+        const data = await apiRequest('/api/tasks');
+        state.tasks = data.tasks || [];
+        const activeId = data.active_task_id || state.activeTask?.id || '';
+
+        els.taskHistorySelect.innerHTML = '';
+        state.tasks.forEach(task => {
+            const opt = document.createElement('option');
+            opt.value = task.id;
+            const created = task.created_at ? new Date(task.created_at) : null;
+            const timeLabel = created && !isNaN(created.getTime())
+                ? created.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '';
+            const title = (task.title || 'Session').slice(0, 26);
+            opt.textContent = `${title} · ${task.hop_count || 0}h${timeLabel ? ' · ' + timeLabel : ''}`;
+            opt.selected = task.id === activeId;
+            els.taskHistorySelect.appendChild(opt);
+        });
+    }
+
+    function renderPersistedMessages(messages) {
+        Object.keys(activeStreamCards).forEach(k => delete activeStreamCards[k]);
+        els.chatMessages.innerHTML = '';
+
+        if (!messages || messages.length === 0) {
+            els.chatMessages.innerHTML = `
+                <div class="welcome-message">
+                    <h2>Session Ready</h2>
+                    <p>No messages yet in this session. Type a message or @mention an agent to begin.</p>
+                </div>
+            `;
+            return;
+        }
+
+        messages.forEach(msg => {
+            const isUser = msg.sender === 'user';
+            const card = document.createElement('div');
+            card.className = `event-card ${isUser ? 'user' : 'agent'}`;
+            const ts = msg.created_at ? new Date(msg.created_at) : new Date();
+            const avatar = isUser ? '👤' : (msg.sender || '?').charAt(0).toUpperCase();
+            card.innerHTML = `
+                <div class="event-avatar">${escapeHtml(avatar)}</div>
+                <div class="event-content">
+                    <div class="event-header">
+                        <span class="event-sender">${escapeHtml(msg.sender || 'system')}</span>
+                        <span class="event-time">${formatTime(ts)}</span>
+                    </div>
+                    <div class="event-message">${formatRichText(msg.content || '')}</div>
+                </div>
+            `;
+            els.chatMessages.appendChild(card);
+        });
+        els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+    }
+
+    async function handleOpenRepo() {
+        let selectedPath = null;
+        if (CONFIG.pickFolder) {
+            selectedPath = await CONFIG.pickFolder();
+        } else {
+            selectedPath = window.prompt('Enter full path to Git repository:', state.repo || '');
+        }
+        if (!selectedPath) return;
+
+        if (els.openRepoBtn) setDisabled(els.openRepoBtn, true);
+        try {
+            const newState = await apiRequest('/api/workspace', {
+                method: 'POST',
+                body: { path: selectedPath }
+            });
+            handleStatePayload(newState);
+            renderPersistedMessages([]);
+        } catch (err) {
+            console.error('[HarnessMesh] Switch workspace failed:', err);
+            alert(`Failed to open repo: ${err.message}`);
+        } finally {
+            if (els.openRepoBtn) setDisabled(els.openRepoBtn, false);
+        }
+    }
+
+    async function handleNewSession() {
+        if (els.newSessionBtn) setDisabled(els.newSessionBtn, true);
+        try {
+            const result = await apiRequest('/api/tasks', {
+                method: 'POST',
+                body: { title: 'Interactive Session' }
+            });
+            if (result.state) handleStatePayload(result.state);
+            renderPersistedMessages([]);
+        } catch (err) {
+            console.error('[HarnessMesh] New session failed:', err);
+            alert(`Failed to create session: ${err.message}`);
+        } finally {
+            if (els.newSessionBtn) setDisabled(els.newSessionBtn, false);
+        }
+    }
+
+    async function handleSelectTask(taskId) {
+        if (!taskId) return;
+        try {
+            const result = await apiRequest(`/api/tasks/${taskId}/select`, { method: 'POST' });
+            if (result.state) handleStatePayload(result.state);
+            renderPersistedMessages(result.messages || []);
+        } catch (err) {
+            console.error('[HarnessMesh] Switch session failed:', err);
+            alert(`Failed to load session: ${err.message}`);
+        }
+    }
+
+    function formatUsageBadge(usage, fallbackElapsedMs) {
+        const parts = [];
+        const elapsedMs = (usage && typeof usage.elapsed_ms === 'number')
+            ? usage.elapsed_ms
+            : fallbackElapsedMs;
+        if (typeof elapsedMs === 'number' && elapsedMs >= 0) {
+            const secs = elapsedMs / 1000;
+            parts.push(`⏱ ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`);
+        }
+        if (usage) {
+            if (typeof usage.total_tokens === 'number' && usage.total_tokens > 0) {
+                const tok = usage.total_tokens >= 1000
+                    ? `${(usage.total_tokens / 1000).toFixed(1)}k`
+                    : String(usage.total_tokens);
+                parts.push(`${tok} tok`);
+            } else if (typeof usage.input_tokens === 'number' || typeof usage.output_tokens === 'number') {
+                const inp = usage.input_tokens || 0;
+                const out = usage.output_tokens || 0;
+                if (inp + out > 0) parts.push(`${inp}↑ ${out}↓`);
+            }
+        }
+        return parts.join(' · ');
+    }
+
+    function applyUsageToStreamCard(agentId, usage, isCompleted) {
+        const entry = activeStreamCards[agentId];
+        if (!entry) return;
+        if (usage) {
+            entry.usage = { ...(entry.usage || {}), ...usage };
+        }
+        if (entry.badgeEl) {
+            if (isCompleted) {
+                const fallbackMs = Date.now() - entry.startedAt;
+                const label = formatUsageBadge(entry.usage, fallbackMs);
+                entry.badgeEl.textContent = label || 'done';
+                entry.badgeEl.classList.add('completed');
+            } else if (entry.usage) {
+                const label = formatUsageBadge(entry.usage, null);
+                if (label) entry.badgeEl.textContent = label;
+            }
+        }
     }
 
     // Active streaming card buffers per agent_id
     const activeStreamCards = {};
 
     function formatRichText(text) {
+        if (window.HarnessMarkdown && typeof window.HarnessMarkdown.render === 'function') {
+            return window.HarnessMarkdown.render(text);
+        }
         return escapeHtml(text)
             .replace(/```(\w+)?\n([\s\S]*?)```/g, '<pre><code class="lang-$1">$2</code></pre>')
             .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -210,7 +386,11 @@
                 if (state.activeTask) state.activeTask.hop_count = payload.hop_count;
                 updateHopCounter();
             }
+            if (payload.usage) {
+                applyUsageToStreamCard(agentId, payload.usage, false);
+            }
             if (payload.status === 'idle' || payload.status === 'error') {
+                applyUsageToStreamCard(agentId, payload.usage || null, true);
                 delete activeStreamCards[agentId];
                 scheduleAutoDiffRefresh(agentId);
             }
@@ -275,10 +455,12 @@
 
     let autoDiffTimer = null;
     function scheduleAutoDiffRefresh(agentId) {
+        if (!state.autoDiffRefresh) return;
         const agent = state.agents.find(a => a.id === agentId);
         if (!agent || !agent.workdir) return;
         if (autoDiffTimer) clearTimeout(autoDiffTimer);
         autoDiffTimer = setTimeout(() => {
+            if (!state.autoDiffRefresh) return;
             if (els.diffAgentSelect) {
                 els.diffAgentSelect.value = agentId;
                 handleRefreshDiff();
@@ -318,6 +500,9 @@
             entry = {
                 text: '',
                 thoughtText: '',
+                startedAt: Date.now(),
+                usage: null,
+                badgeEl: card.querySelector('.event-type-badge'),
                 thinkingBox: card.querySelector('.thinking-box'),
                 thinkingBody: card.querySelector('.thinking-body'),
                 toolList: card.querySelector('.tool-activity-list'),
@@ -776,6 +961,48 @@
         connectWebSocket();
 
         // Event listeners
+        if (els.openRepoBtn) {
+            els.openRepoBtn.addEventListener('click', handleOpenRepo);
+        }
+        if (els.newSessionBtn) {
+            els.newSessionBtn.addEventListener('click', handleNewSession);
+        }
+        if (els.taskHistorySelect) {
+            els.taskHistorySelect.addEventListener('change', (e) => {
+                handleSelectTask(e.target.value);
+            });
+        }
+        if (els.autoDiffToggle) {
+            els.autoDiffToggle.checked = state.autoDiffRefresh;
+            els.autoDiffToggle.addEventListener('change', (e) => {
+                state.autoDiffRefresh = Boolean(e.target.checked);
+                localStorage.setItem('harness_auto_diff', String(state.autoDiffRefresh));
+            });
+        }
+
+        // Delegated click handler for code copy buttons rendered by Markdown
+        if (els.chatMessages) {
+            els.chatMessages.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.code-copy-btn');
+                if (!btn) return;
+                const wrapper = btn.closest('.code-block-wrapper');
+                const codeEl = wrapper ? wrapper.querySelector('pre code') : null;
+                if (!codeEl) return;
+                try {
+                    await navigator.clipboard.writeText(codeEl.textContent || '');
+                    const prev = btn.textContent;
+                    btn.textContent = 'Copied!';
+                    btn.classList.add('copied');
+                    setTimeout(() => {
+                        btn.textContent = prev;
+                        btn.classList.remove('copied');
+                    }, 1500);
+                } catch (err) {
+                    console.error('[HarnessMesh] Clipboard copy failed:', err);
+                }
+            });
+        }
+
         if (els.globalPermissionSelect) {
             els.globalPermissionSelect.addEventListener('change', async (e) => {
                 const profile = e.target.value;

@@ -288,5 +288,56 @@ class TestFullWorkflow:
         assert coder["permission_profile"] == "worktree_write"
 
 
+class TestPhase5Endpoints:
+    """Tests for Phase 5 workspace switching and session history endpoints."""
+
+    def test_list_create_and_select_tasks(self, client):
+        # List initial tasks
+        resp = client.get("/api/tasks")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data["tasks"]) >= 1
+        first_task_id = data["active_task_id"]
+
+        # Create a new session task
+        create_resp = client.post("/api/tasks", json={"title": "Second Session"})
+        assert create_resp.status_code == 200
+        second_task_id = create_resp.json()["task"]["id"]
+        assert second_task_id != first_task_id
+
+        # Messages endpoint returns empty list for fresh task
+        msg_resp = client.get(f"/api/tasks/{second_task_id}/messages")
+        assert msg_resp.status_code == 200
+        assert msg_resp.json()["messages"] == []
+
+        # Select back the first task
+        select_resp = client.post(f"/api/tasks/{first_task_id}/select")
+        assert select_resp.status_code == 200
+        assert select_resp.json()["task"]["id"] == first_task_id
+
+    def test_switch_workspace_and_invalid_path(self, client, tmp_path):
+        import subprocess
+
+        # Invalid path returns 400
+        bad_resp = client.post("/api/workspace", json={"path": str(tmp_path / "does-not-exist")})
+        assert bad_resp.status_code == 400
+
+        # Non-git directory returns 400 without breaking active session
+        non_git = tmp_path / "plain_folder"
+        non_git.mkdir()
+        non_git_resp = client.post("/api/workspace", json={"path": str(non_git)})
+        assert non_git_resp.status_code == 400
+
+        # Valid git repository switches workspace cleanly
+        new_repo = tmp_path / "other_repo"
+        new_repo.mkdir()
+        subprocess.run(["git", "init"], cwd=new_repo, check=True, capture_output=True)
+        ok_resp = client.post("/api/workspace", json={"path": str(new_repo)})
+        assert ok_resp.status_code == 200
+        payload = ok_resp.json()
+        assert Path(payload["repo"]).resolve() == new_repo.resolve()
+        assert payload["active_task"] is not None
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

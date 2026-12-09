@@ -999,3 +999,69 @@ html, body {
     outline: none;
     border-color: var(--border-focus);
 }
+
+/* Phase 5: Workspace Picker, Session Switcher, Auto-Diff Toggle & Usage Badges */
+.btn-xs {
+    padding: 2px 8px;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.workspace-path {
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.section-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.session-select {
+    width: 100%;
+    margin-top: 6px;
+    font-size: 12px;
+    padding: 5px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.session-select:focus {
+    outline: none;
+    border-color: var(--border-focus);
+}
+
+.auto-diff-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+    padding: 0 4px;
+}
+
+.auto-diff-toggle input {
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+}
+
+.event-type-badge.completed {
+    background: rgba(78, 201, 176, 0.14);
+    color: #4ec9b0;
+    border: 1px solid rgba(78, 201, 176, 0.3);
+}

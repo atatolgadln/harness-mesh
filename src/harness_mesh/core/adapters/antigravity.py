@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import shutil
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -162,6 +163,9 @@ class AntigravityAdapter(BaseAgentAdapter):
                 "or install the official 'agy' CLI and ensure it is available on PATH."
             ) from exc
 
+        started_at = time.monotonic()
+        usage_stats: dict[str, Any] = {}
+
         stderr_task = (
             asyncio.create_task(process.stderr.read()) if process.stderr is not None else None
         )
@@ -185,6 +189,12 @@ class AntigravityAdapter(BaseAgentAdapter):
                 if not isinstance(data, dict):
                     continue
 
+                raw_usage = data.get("usage") or data.get("stats")
+                if isinstance(raw_usage, dict):
+                    for key in ("input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens"):
+                        if isinstance(raw_usage.get(key), (int, float)):
+                            usage_stats[key] = int(raw_usage[key])
+
                 ev_name = data.get("event")
                 if ev_name == "init" and data.get("conversation_id"):
                     self._session_id = str(data["conversation_id"])
@@ -192,6 +202,11 @@ class AntigravityAdapter(BaseAgentAdapter):
 
                 if ev_name == "step_update":
                     step = data.get("step_update") or {}
+                    step_usage = step.get("usage")
+                    if isinstance(step_usage, dict):
+                        for key in ("input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens"):
+                            if isinstance(step_usage.get(key), (int, float)):
+                                usage_stats[key] = int(step_usage[key])
                     if step.get("conversation_id"):
                         self._session_id = str(step["conversation_id"])
                     step_type = str(step.get("step_type", ""))
@@ -259,6 +274,29 @@ class AntigravityAdapter(BaseAgentAdapter):
                 f"Antigravity CLI exited with status {return_code}"
                 + (f": {detail}" if detail else "")
             )
+
+        elapsed_ms = int((time.monotonic() - started_at) * 1000)
+        input_tokens = usage_stats.get("input_tokens") or usage_stats.get("prompt_tokens")
+        output_tokens = usage_stats.get("output_tokens") or usage_stats.get("completion_tokens")
+        total_tokens = usage_stats.get("total_tokens")
+        if total_tokens is None and (input_tokens is not None or output_tokens is not None):
+            total_tokens = (input_tokens or 0) + (output_tokens or 0)
+
+        usage_payload: dict[str, Any] = {"elapsed_ms": elapsed_ms}
+        if input_tokens is not None:
+            usage_payload["input_tokens"] = input_tokens
+        if output_tokens is not None:
+            usage_payload["output_tokens"] = output_tokens
+        if total_tokens is not None:
+            usage_payload["total_tokens"] = total_tokens
+
+        yield AgentEvent(
+            type=EventType.STATUS_CHANGED,
+            agent_id=self.config.id,
+            task_id="",
+            session_id=self._session_id,
+            payload={"usage": usage_payload},
+        )
 
     async def _close_sdk_agent(self) -> None:
         if self._sdk_context is not None:

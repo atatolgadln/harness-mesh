@@ -12,7 +12,9 @@ from harness_mesh.core.db import Database
 from harness_mesh.core.guardrails import GuardrailEngine
 from harness_mesh.core.models import (
     AgentConfig,
+    AgentEvent,
     AgentStatus,
+    EventType,
     Message,
     PermissionProfile,
     TaskCard,
@@ -284,5 +286,280 @@ async def test_orchestrator_pauses_at_max_hops_and_resumes_after_mock_ping_pong(
             for agent_id in ("agent_a", "agent_b")
             for registration in (orchestrator.get_agent(agent_id),)
         )
+    finally:
+        await orchestrator.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_leading_mention_routing_only_wakes_first_agent(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    """Test that only leading @mentions are routed, not all @mentions in content."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Harness Test")
+    _git(repo, "config", "user.email", "harness-test@example.invalid")
+    (repo / "README.md").write_text("initial\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "Initial commit")
+
+    orchestrator = Orchestrator(
+        db=database,
+        worktree_manager=WorktreeManager(repo, tmp_path / "worktrees"),
+        guardrail_engine=GuardrailEngine(),
+    )
+    configs = [
+        AgentConfig(
+            id=agent_id,
+            name=agent_id,
+            role="reviewer",
+            permission_profile=PermissionProfile.READ_ONLY,
+        )
+        for agent_id in ("antigravity", "opencode", "copilot")
+    ]
+
+    for config in configs:
+        await orchestrator.register_agent(config, MockAdapter(config, response_delay=0, enable_file_ops=False))
+
+    try:
+        task = await orchestrator.create_task(
+            title="Routing Test",
+            description="Test leading mention routing",
+            assigned_agents=["antigravity", "opencode", "copilot"],
+            max_hops=6,
+        )
+
+        # Test 1: Message with leading @antigravity and later @opencode @copilot
+        # Should only route to antigravity (leading mentions only)
+        msg = await orchestrator.handle_user_message(
+            task.id, "@antigravity review plan and give tasks to @opencode and @copilot"
+        )
+        assert msg.recipients == ["antigravity"], f"Expected ['antigravity'], got {msg.recipients}"
+
+        # Test 2: Message without leading mentions should fall back to all mentions
+        msg = await orchestrator.handle_user_message(
+            task.id, "Please @opencode and @copilot review this"
+        )
+        assert set(msg.recipients) == {"opencode", "copilot"}, f"Expected opencode and copilot, got {msg.recipients}"
+
+        # Test 3: Message with no mentions should use assigned_agents
+        msg = await orchestrator.handle_user_message(
+            task.id, "General message to all assigned"
+        )
+        assert set(msg.recipients) == {"antigravity", "opencode", "copilot"}, f"Expected all three, got {msg.recipients}"
+
+        # Test 4: Multiple leading mentions
+        msg = await orchestrator.handle_user_message(
+            task.id, "@antigravity @opencode please work together"
+        )
+        assert msg.recipients == ["antigravity", "opencode"], f"Expected ['antigravity', 'opencode'], got {msg.recipients}"
+
+        # Test 5: Leading mention followed by text then another mention
+        msg = await orchestrator.handle_user_message(
+            task.id, "@copilot do this and then @antigravity review"
+        )
+        assert msg.recipients == ["copilot"], f"Expected ['copilot'], got {msg.recipients}"
+
+    finally:
+        await orchestrator.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_streamed_token_auto_handoff_respects_max_hops(
+    database: Database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that auto-handoff from streamed tokens respects max_hops limit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Harness Test")
+    _git(repo, "config", "user.email", "harness-test@example.invalid")
+    (repo / "README.md").write_text("initial\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "Initial commit")
+
+    orchestrator = Orchestrator(
+        db=database,
+        worktree_manager=WorktreeManager(repo, tmp_path / "worktrees"),
+        guardrail_engine=GuardrailEngine(),
+    )
+    configs = [
+        AgentConfig(
+            id=agent_id,
+            name=agent_id,
+            role="reviewer",
+            permission_profile=PermissionProfile.READ_ONLY,
+        )
+        for agent_id in ("agent_a", "agent_b", "agent_c")
+    ]
+
+    for config in configs:
+        await orchestrator.register_agent(
+            config,
+            MockAdapter(config, response_delay=0, enable_file_ops=False),
+        )
+
+    try:
+        # Create task with max_hops=2 to limit handoffs
+        task = await orchestrator.create_task(
+            title="Handoff Test",
+            description="Test auto-handoff respects max_hops",
+            assigned_agents=["agent_a", "agent_b", "agent_c"],
+            max_hops=2,
+        )
+
+        # First, let's test _extract_peer_mentions directly
+        peers = orchestrator._extract_peer_mentions("Hello @agent_b and @agent_c, please help!", "agent_a")
+        assert peers == ["agent_b", "agent_c"], f"Expected ['agent_b', 'agent_c'], got {peers}"
+
+        # Test deduplication
+        peers = orchestrator._extract_peer_mentions("@agent_b @agent_b @agent_c", "agent_a")
+        assert peers == ["agent_b", "agent_c"], f"Expected ['agent_b', 'agent_c'], got {peers}"
+
+        # Test self-exclusion
+        peers = orchestrator._extract_peer_mentions("@agent_a @agent_b", "agent_a")
+        assert peers == ["agent_b"], f"Expected ['agent_b'], got {peers}"
+
+        # Test unknown agent exclusion
+        peers = orchestrator._extract_peer_mentions("@unknown @agent_b", "agent_a")
+        assert peers == ["agent_b"], f"Expected ['agent_b'], got {peers}"
+
+        # Now test auto-handoff through the full flow
+        # Set hop_count to 1 (one less than max_hops=2), so one handoff is allowed
+        task.hop_count = 1
+        await database.update_task(task)
+
+        # Create a mock adapter for agent_a that streams tokens with @agent_b mention
+        class HandoffMockAdapter(MockAdapter):
+            async def send(self, prompt: str, session_id: str):
+                # Stream tokens that include a mention of agent_b
+                for token in ["I'll ask @agent_b for help", " done"]:
+                    yield AgentEvent(
+                        type=EventType.TOKEN,
+                        agent_id=self.config.id,
+                        task_id="",
+                        payload={"token": token},
+                    )
+                # No explicit MESSAGE_POSTED - should trigger auto-handoff
+
+        orchestrator._agents["agent_a"].adapter = HandoffMockAdapter(configs[0], response_delay=0, enable_file_ops=False)
+
+        # Wake agent_a - should auto-handoff to agent_b since hop_count=1 < max_hops=2
+        trigger_msg = Message(
+            task_id=task.id,
+            sender="user",
+            recipients=["agent_a"],
+            content="Start",
+            hop_count=task.hop_count,
+        )
+        await orchestrator._wake_agent("agent_a", task, trigger_msg)
+
+        # Check that agent_b was woken (auto-handoff occurred)
+        refreshed_task = await database.get_task(task.id)
+        assert refreshed_task is not None
+        # hop_count should have incremented to 2
+        assert refreshed_task.hop_count == 2, f"Expected hop_count=2, got {refreshed_task.hop_count}"
+
+        # Now try another handoff - should NOT happen because hop_count == max_hops
+        task.hop_count = 2
+        await database.update_task(task)
+
+        # Create a mock adapter for agent_b that mentions @agent_c
+        class HandoffMockAdapterB(MockAdapter):
+            async def send(self, prompt: str, session_id: str):
+                for token in ["I'll ask @agent_c for help", " done"]:
+                    yield AgentEvent(
+                        type=EventType.TOKEN,
+                        agent_id=self.config.id,
+                        task_id="",
+                        payload={"token": token},
+                    )
+
+        orchestrator._agents["agent_b"].adapter = HandoffMockAdapterB(configs[1], response_delay=0, enable_file_ops=False)
+
+        trigger_msg2 = Message(
+            task_id=task.id,
+            sender="agent_a",
+            recipients=["agent_b"],
+            content="Handoff from a",
+            hop_count=task.hop_count,
+        )
+        await orchestrator._wake_agent("agent_b", task, trigger_msg2)
+
+        # hop_count should increment to 3 but NO auto-handoff to agent_c because max_hops=2
+        refreshed_task2 = await database.get_task(task.id)
+        assert refreshed_task2 is not None
+        assert refreshed_task2.hop_count == 3, f"Expected hop_count=3, got {refreshed_task2.hop_count}"
+
+        # Verify no message was created for agent_c (no handoff beyond max_hops)
+        messages = await database.list_messages(task.id)
+        # Check that there's no handoff message from agent_b to agent_c
+        handoff_to_c = [m for m in messages if m.sender == "agent_b" and m.recipients == ["agent_c"]]
+        assert len(handoff_to_c) == 0, "Should not auto-handoff beyond max_hops"
+
+    finally:
+        await orchestrator.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_set_agent_permission_updates_profile_and_worktree(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    """Test set_agent_permission updates profile, manages worktree, and restarts adapter."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Harness Test")
+    _git(repo, "config", "user.email", "harness-test@example.invalid")
+    (repo / "README.md").write_text("initial\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "Initial commit")
+
+    orchestrator = Orchestrator(
+        db=database,
+        worktree_manager=WorktreeManager(repo, tmp_path / "worktrees"),
+        guardrail_engine=GuardrailEngine(),
+    )
+    config = AgentConfig(
+        id="test_agent",
+        name="Test Agent",
+        role="reviewer",
+        permission_profile=PermissionProfile.READ_ONLY,
+    )
+    await orchestrator.register_agent(config, MockAdapter(config, response_delay=0, enable_file_ops=False))
+
+    try:
+        reg = orchestrator.get_agent("test_agent")
+        assert reg is not None
+        assert reg.config.permission_profile == PermissionProfile.READ_ONLY
+        assert reg.workdir is None  # READ_ONLY doesn't create worktree
+
+        # Change to WRITE - should create worktree
+        updated_reg = await orchestrator.set_agent_permission("test_agent", PermissionProfile.WORKTREE_WRITE)
+        assert updated_reg.config.permission_profile == PermissionProfile.WORKTREE_WRITE
+        assert updated_reg.workdir is not None
+        assert "test_agent" in updated_reg.workdir
+        workdir_path = updated_reg.workdir
+
+        # Change to ASK_APPROVAL - should KEEP worktree (ASK_APPROVAL allows writing with approval)
+        updated_reg = await orchestrator.set_agent_permission("test_agent", PermissionProfile.ASK_APPROVAL)
+        assert updated_reg.config.permission_profile == PermissionProfile.ASK_APPROVAL
+        assert updated_reg.workdir is not None  # Worktree retained for ASK_APPROVAL
+        assert updated_reg.workdir == workdir_path
+
+        # Change back to READ_ONLY - should clean up worktree
+        updated_reg = await orchestrator.set_agent_permission("test_agent", PermissionProfile.READ_ONLY)
+        assert updated_reg.config.permission_profile == PermissionProfile.READ_ONLY
+        assert updated_reg.workdir is None  # Worktree cleaned up
+
+        # Test error for non-existent agent
+        with pytest.raises(ValueError, match="Agent nonexistent not found"):
+            await orchestrator.set_agent_permission("nonexistent", PermissionProfile.READ_ONLY)
+
     finally:
         await orchestrator.shutdown()

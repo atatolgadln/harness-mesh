@@ -45,6 +45,7 @@ class Orchestrator:
     """Main orchestration engine for multi-agent coordination."""
 
     MENTION_PATTERN = re.compile(r"@([a-z0-9_-]+)")
+    LEADING_MENTIONS_PATTERN = re.compile(r"^(@([a-z0-9_-]+)\s*)+")
 
     def __init__(
         self,
@@ -169,6 +170,54 @@ class Orchestrator:
             task_id="",
             payload={"status": "unregistered"},
         ))
+
+    async def set_agent_permission(
+        self,
+        agent_id: str,
+        profile: PermissionProfile,
+    ) -> AgentRegistration:
+        """Update an agent's permission profile, manage worktree, and restart adapter."""
+        if agent_id not in self._agents:
+            raise ValueError(f"Agent {agent_id} not found")
+
+        reg = self._agents[agent_id]
+        old_profile = reg.config.permission_profile
+
+        # Update config
+        reg.config.permission_profile = profile
+
+        # Manage worktree based on new profile
+        if self._worktree_manager.can_write(profile):
+            # Ensure worktree exists
+            if not reg.workdir:
+                reg.workdir = str(await self._worktree_manager.ensure_worktree(agent_id))
+        else:
+            # Clean up worktree if it exists and new profile doesn't allow write
+            if reg.workdir:
+                try:
+                    await self._worktree_manager.remove_worktree(agent_id, force=True)
+                except Exception:
+                    pass
+                reg.workdir = None
+
+        # Restart adapter in updated workdir
+        if reg.adapter.is_running:
+            await reg.adapter.stop()
+        await reg.adapter.start(reg.workdir or str(self._worktree_manager.repo_root))
+
+        # Emit status changed event
+        await self._emit(AgentEvent(
+            type=EventType.STATUS_CHANGED,
+            agent_id=agent_id,
+            task_id=reg.current_task_id or "",
+            payload={
+                "status": reg.status.value,
+                "permission_profile": profile.value,
+                "previous_profile": old_profile.value,
+            },
+        ))
+
+        return reg
 
     def get_agent(self, agent_id: str) -> AgentRegistration | None:
         """Get agent registration by ID."""
@@ -308,9 +357,16 @@ class Orchestrator:
         if not task:
             raise ValueError(f"Task {task_id} not found")
 
-        # Parse @mentions
-        mentions = self.MENTION_PATTERN.findall(content)
-        recipients = mentions if mentions else task.assigned_agents
+        # Parse leading @mentions (only at start of content)
+        leading_match = self.LEADING_MENTIONS_PATTERN.match(content)
+        if leading_match:
+            # Extract only the leading @mentions
+            leading_mentions = self.MENTION_PATTERN.findall(leading_match.group(0))
+            recipients = leading_mentions
+        else:
+            # Fall back to all @mentions in content, then task.assigned_agents
+            mentions = self.MENTION_PATTERN.findall(content)
+            recipients = mentions if mentions else task.assigned_agents
 
         if not recipients:
             raise ValueError("No recipients found (no @mentions and no assigned agents)")
@@ -393,21 +449,54 @@ class Orchestrator:
             payload={"status": "working"},
         ))
 
-        # Stream agent response
+        # Stream agent response - accumulate tokens and track explicit MESSAGE_POSTED
+        accumulated_tokens: list[str] = []
+        explicit_message_posted = False
+
         async for event in reg.adapter.send(prompt, reg.adapter.session_id):
             event.task_id = task.id
             await self._emit(event)
 
             # Handle special events
             if event.type == EventType.MESSAGE_POSTED:
+                explicit_message_posted = True
                 await self._handle_agent_message(agent_id, task, event)
             elif event.type == EventType.TOOL_CALL:
                 await self._handle_tool_call(agent_id, task, event)
+            elif event.type == EventType.TOKEN:
+                token = str(event.payload.get("token", ""))
+                if token:
+                    accumulated_tokens.append(token)
 
         # Update hop count
         task.hop_count += 1
         task.updated_at = __import__("datetime").datetime.utcnow()
         await self._db.update_task(task)
+
+        # Auto-handoff: if no explicit MESSAGE_POSTED was emitted, scan accumulated text for peer mentions
+        if not explicit_message_posted and accumulated_tokens:
+            response_text = "".join(accumulated_tokens)
+            # Find @mentions of OTHER registered agents (excluding self, deduplicated, preserving order)
+            mentioned_peers = self._extract_peer_mentions(response_text, agent_id)
+            for peer_id in mentioned_peers:
+                if peer_id in self._agents and task.hop_count < task.max_hops:
+                    # Create handoff message from current agent to peer
+                    handoff_msg = Message(
+                        task_id=task.id,
+                        sender=agent_id,
+                        recipients=[peer_id],
+                        content=response_text,
+                        hop_count=task.hop_count,
+                    )
+                    await self._db.add_message(handoff_msg)
+                    await self._emit(AgentEvent(
+                        type=EventType.MESSAGE_POSTED,
+                        agent_id=agent_id,
+                        task_id=task.id,
+                        payload=handoff_msg.model_dump(),
+                    ))
+                    # Wake the peer agent
+                    await self._wake_agent(peer_id, task, handoff_msg)
 
         reg.status = AgentStatus.IDLE
         await self._emit(AgentEvent(
@@ -416,6 +505,17 @@ class Orchestrator:
             task_id=task.id,
             payload={"status": "idle", "hop_count": task.hop_count},
         ))
+
+    def _extract_peer_mentions(self, text: str, exclude_agent_id: str) -> list[str]:
+        """Extract @mentions of other registered agents, deduplicated, preserving order."""
+        mentions = self.MENTION_PATTERN.findall(text)
+        seen = set()
+        peers = []
+        for mention in mentions:
+            if mention != exclude_agent_id and mention in self._agents and mention not in seen:
+                seen.add(mention)
+                peers.append(mention)
+        return peers
 
     async def _build_inbox_prompt(
         self,
@@ -429,11 +529,16 @@ class Orchestrator:
 
         unread = await self._db.get_unread_messages(agent_id, task.id)
 
+        # List available peer agent IDs (excluding self)
+        peer_agents = [aid for aid in self._agents.keys() if aid != agent_id]
+        peer_list = ", ".join(f"@{aid}" for aid in peer_agents) if peer_agents else "(none)"
+
         prompt_parts = [
             f"# Role: {config.role}",
             f"# Active Task: {task.title}",
             f"# Description: {task.description}",
             f"# Hop: {task.hop_count}/{task.max_hops}",
+            f"# Available peers: {peer_list}",
             "",
             "## Unread Messages:",
         ]
@@ -444,7 +549,7 @@ class Orchestrator:
             for msg in unread:
                 prompt_parts.append(f"\n**From {msg.sender}:**\n{msg.content}")
 
-        prompt_parts.append("\n---\nPlease respond to the above messages.")
+        prompt_parts.append("\n---\nPlease respond to the above messages. Use @<peer> to hand off to another agent.")
         return "\n".join(prompt_parts)
 
     async def _handle_agent_message(

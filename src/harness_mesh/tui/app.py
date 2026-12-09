@@ -432,12 +432,14 @@ class HarnessMeshApp(App[None]):
         parts = raw.split()
         cmd = parts[0].lower()
         arg = parts[1] if len(parts) > 1 else ""
+        arg2 = parts[2] if len(parts) > 2 else ""
 
         if cmd == "/help":
             feed.write(
                 "[bold cyan]Commands:[/bold cyan]\n"
                 "  @<agent> <msg>  Route message to agent\n"
                 "  /agents         List agents & permission profiles\n"
+                "  /perm <agent> <read|write|ask>  Set agent permission profile\n"
                 "  /diff <agent>   Show isolated worktree git diff\n"
                 "  /merge <agent>  Merge agent worktree branch\n"
                 "  /resume         Resume paused task (+4 hops) [F2]\n"
@@ -450,6 +452,21 @@ class HarnessMeshApp(App[None]):
                     f"  @{reg.config.id} ({reg.config.name}) — "
                     f"status={reg.status.value}, perm={reg.config.permission_profile.value}"
                 )
+        elif cmd == "/perm":
+            if not arg or arg2 not in ("read", "write", "ask"):
+                feed.write("[yellow]Usage: /perm <agent> <read|write|ask>[/yellow]")
+                return
+            profile_map = {
+                "read": PermissionProfile.READ_ONLY,
+                "write": PermissionProfile.WORKTREE_WRITE,
+                "ask": PermissionProfile.ASK_APPROVAL,
+            }
+            try:
+                await self.orchestrator.set_agent_permission(arg, profile_map[arg2])
+                feed.write(f"[green]Set @{arg} permission to {arg2.upper()}[/green]")
+                self._refresh_sidebar()
+            except Exception as exc:
+                feed.write(f"[red]Permission error: {exc}[/red]")
         elif cmd == "/diff":
             if not arg:
                 feed.write("[yellow]Usage: /diff <agent_id>[/yellow]")

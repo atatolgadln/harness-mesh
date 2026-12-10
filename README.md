@@ -4,7 +4,7 @@
 
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
-![UI: Textual TUI](https://img.shields.io/badge/UI-Textual%20TUI-purple)
+![UI: Textual TUI & Electron Desktop](https://img.shields.io/badge/UI-Textual%20TUI%20%26%20Electron-purple)
 
 ---
 
@@ -72,6 +72,16 @@ HarnessMesh uses your existing local authenticated CLIs/SDKs (no extra API proxy
 harness-mesh --repo /path/to/your/git-repo
 ```
 
+### 4. Run the Desktop App (Electron + FastAPI)
+Launch the dark Fluent-styled Electron desktop UI with live token streaming, XSS-safe Markdown rendering, usage/duration badges, and a worktree Diff/Merge drawer:
+```bash
+cd desktop
+npm install
+npm start            # Live mode
+# or:
+npm run start:demo   # Zero-token demo mode
+```
+
 ---
 
 ## TUI Commands & Keybindings
@@ -100,7 +110,9 @@ pytest -v
 - [x] **Phase 1:** Decoupled core engine (`SQLite`, `Orchestrator`, `GuardrailEngine`, `WorktreeManager`, `MockAdapter`)
 - [x] **Phase 2:** Local MCP server (`mcp_server.py`) & real adapters (`Antigravity`, `Copilot`, `OpenCode`, `Claude Code`)
 - [x] **Phase 3:** Styled Textual TUI (`harness-mesh`) with `--demo` and live modes
-- [ ] **Phase 4:** Desktop App UI (Electron / Tauri) subscribing to the same decoupled core
+- [x] **Phase 4:** Desktop App UI (Electron + FastAPI/WebSocket server) with live streaming, diff drawer, and worktree merge
+- [x] **Phase 5:** XSS-safe Markdown renderer, OpenCode usage & duration metrics, and Python 3.13 deprecation cleanup
+- [ ] **Phase 6:** Desktop installer packaging (`electron-builder`) and end-to-end UX polish
 
 ---
 

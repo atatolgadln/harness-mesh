@@ -180,6 +180,34 @@ class Database:
         rows = await cursor.fetchall()
         return [self._row_to_task(row) for row in rows]
 
+    async def delete_empty_tasks(self, exclude_task_id: str | None = None) -> int:
+        """Delete tasks that have zero messages (optionally keeping one active task)."""
+        if not self._connection:
+            raise RuntimeError("Database not initialized. Call init() first.")
+
+        if exclude_task_id:
+            cursor = await self._connection.execute(
+                """
+                DELETE FROM tasks
+                WHERE id != ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM messages WHERE messages.task_id = tasks.id
+                  )
+                """,
+                (exclude_task_id,),
+            )
+        else:
+            cursor = await self._connection.execute(
+                """
+                DELETE FROM tasks
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM messages WHERE messages.task_id = tasks.id
+                )
+                """
+            )
+        await self._connection.commit()
+        return cursor.rowcount
+
     # Message operations
     async def add_message(self, message: Message) -> Message:
         """Insert a new message."""

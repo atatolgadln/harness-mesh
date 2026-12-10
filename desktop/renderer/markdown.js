@@ -42,24 +42,35 @@
    * @returns {string} HTML with inline elements parsed
    */
   function parseInline(text) {
-    // Process inline code first (before other inline elements)
-    text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Protect inline code spans and links from subsequent bold/italic parsing
+    const protectedSpans = [];
+    const stash = (html) => {
+      const idx = protectedSpans.length;
+      protectedSpans.push(html);
+      return `\u0000SPAN${idx}\u0000`;
+    };
 
-    // Process bold (**text** or __text__)
-    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    text = text.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    text = text.replace(/`([^`]+)`/g, (_match, code) => stash(`<code>${code}</code>`));
 
-    // Process italic (*text* or _text_) - but not inside bold
-    text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    text = text.replace(/_([^_]+)_/g, '<em>$1</em>');
-
-    // Process links [text](url) - only safe URLs
+    // Process links [text](url) - only safe URLs (text & url are already HTML-escaped)
     text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
-      if (isSafeUrl(url)) {
-        return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
+      const decodedUrl = url.replace(/&amp;/g, '&');
+      if (isSafeUrl(decodedUrl)) {
+        return stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${linkText}</a>`);
       }
-      return escapeHtml(match); // Return escaped original if unsafe
+      return match;
     });
+
+    // Process bold (**text** or __text__ at word boundaries)
+    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/(?<![\w])__([^_]+)__(?![\w])/g, '<strong>$1</strong>');
+
+    // Process italic (*text* or _text_ at word boundaries to preserve snake_case)
+    text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    text = text.replace(/(?<![\w])_([^_]+)_(?![\w])/g, '<em>$1</em>');
+
+    // Restore protected inline code spans and links
+    text = text.replace(/\u0000SPAN(\d+)\u0000/g, (_match, idx) => protectedSpans[Number(idx)]);
 
     return text;
   }

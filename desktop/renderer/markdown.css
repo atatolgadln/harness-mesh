@@ -1,10 +1,17 @@
 /**
  * HarnessMarkdown - Dark Theme Styles
- * Uses CSS variables from styles.css: --bg-primary, --bg-secondary, --border-color,
- * --text-primary, --text-secondary, --accent-primary, --font-mono, --radius-sm
+ * Maps to Fluent Dark Theme variables in styles.css with safe fallbacks.
  */
 
 .harness-markdown {
+  --text-primary: var(--fg-primary, #ffffff);
+  --text-secondary: var(--fg-secondary, #c8c8c8);
+  --bg-primary: var(--mica-base, #1c1c1c);
+  --bg-secondary: var(--card-rest, rgba(255, 255, 255, 0.045));
+  --border-color: var(--card-border, rgba(255, 255, 255, 0.075));
+  --accent-primary: var(--accent, #60cdff);
+  --radius-sm: var(--radius-small, 4px);
+
   color: var(--text-primary);
   font-family: inherit;
   line-height: 1.6;

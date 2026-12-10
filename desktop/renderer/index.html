@@ -8,12 +8,37 @@
     <link rel="stylesheet" href="markdown.css">
 </head>
 <body>
+    <!-- CUSTOM TITLEBAR (Windows 11 WinUI 3 style, 36px, draggable) -->
+    <header class="titlebar" id="titlebar" style="-webkit-app-region: drag;">
+        <div class="titlebar-left" style="-webkit-app-region: no-drag;">
+            <svg class="titlebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+                <path d="M12 22V12"></path>
+                <path d="M22 13H12"></path>
+                <path d="M2 13h10"></path>
+            </svg>
+            <span class="titlebar-title">HarnessMesh</span>
+            <span class="mode-badge" id="modeBadge">LIVE</span>
+        </div>
+        <div class="titlebar-right" style="-webkit-app-region: no-drag;">
+            <button class="titlebar-btn" id="toggleDiffBtn" aria-label="Toggle Diff drawer" title="Toggle Diff drawer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+            </button>
+        </div>
+    </header>
+
     <div class="app">
-        <!-- LEFT SIDEBAR -->
+        <!-- LEFT SIDEBAR (NavigationView) -->
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <h1 class="app-title">HarnessMesh</h1>
-                <span class="mode-badge" id="modeBadge">LIVE</span>
+                <span class="mode-badge" id="sidebarModeBadge">LIVE</span>
             </div>
 
             <div class="sidebar-section">
@@ -51,6 +76,9 @@
                 <ul class="agent-roster" id="agentRoster">
                     <!-- Populated by JS -->
                 </ul>
+                <select class="agent-add-select" id="addAgentSelect" aria-label="Add agent to this session" hidden>
+                    <option value="">+ Add Agent…</option>
+                </select>
             </div>
 
             <div class="sidebar-section sidebar-actions">
@@ -170,5 +198,40 @@
 
     <script src="markdown.js"></script>
     <script src="app.js"></script>
+    <script>
+        // Wire up the titlebar toggle button for the Diff drawer
+        (function () {
+            const toggleBtn = document.getElementById('toggleDiffBtn');
+            const diffDrawer = document.getElementById('diffDrawer');
+            const drawerOverlay = document.getElementById('drawerOverlay');
+            const closeBtn = document.getElementById('closeDrawerBtn');
+
+            function openDrawer() {
+                diffDrawer.classList.add('open');
+                drawerOverlay.hidden = false;
+                drawerOverlay.classList.add('visible');
+            }
+            function closeDrawer() {
+                diffDrawer.classList.remove('open');
+                drawerOverlay.hidden = true;
+                drawerOverlay.classList.remove('visible');
+            }
+            function toggleDrawer() {
+                if (diffDrawer.classList.contains('open')) closeDrawer();
+                else openDrawer();
+            }
+
+            if (toggleBtn) toggleBtn.addEventListener('click', toggleDrawer);
+            if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+            if (drawerOverlay) drawerOverlay.addEventListener('click', closeDrawer);
+
+            // Also close on Escape key
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && diffDrawer.classList.contains('open')) {
+                    closeDrawer();
+                }
+            });
+        })();
+    </script>
 </body>
 </html>

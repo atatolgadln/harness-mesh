@@ -385,6 +385,15 @@ class Orchestrator:
         if not valid_recipients:
             raise ValueError("No valid recipient agents found")
 
+        # Restrict to agents added to this session/task
+        if task.assigned_agents or task.metadata.get("strict_agents"):
+            allowed = set(task.assigned_agents)
+            valid_recipients = [r for r in valid_recipients if r in allowed]
+            if not valid_recipients:
+                raise ValueError(
+                    "Target agent is not in this session. Add it from the sidebar (+ Add Agent) first."
+                )
+
         # Create message
         message = Message(
             task_id=task_id,
@@ -487,6 +496,9 @@ class Orchestrator:
             response_text = "".join(accumulated_tokens)
             # Find @mentions of OTHER registered agents (excluding self, deduplicated, preserving order)
             mentioned_peers = self._extract_peer_mentions(response_text, agent_id)
+            if task.assigned_agents or task.metadata.get("strict_agents"):
+                allowed = set(task.assigned_agents)
+                mentioned_peers = [p for p in mentioned_peers if p in allowed]
             for peer_id in mentioned_peers:
                 if peer_id in self._agents and task.hop_count < task.max_hops:
                     # Create handoff message from current agent to peer
@@ -538,8 +550,13 @@ class Orchestrator:
 
         unread = await self._db.get_unread_messages(agent_id, task.id)
 
-        # List available peer agent IDs (excluding self)
-        peer_agents = [aid for aid in self._agents.keys() if aid != agent_id]
+        # List available peer agent IDs in this session (excluding self)
+        allowed_ids = (
+            set(task.assigned_agents)
+            if (task.assigned_agents or task.metadata.get("strict_agents"))
+            else set(self._agents.keys())
+        )
+        peer_agents = [aid for aid in self._agents.keys() if aid != agent_id and aid in allowed_ids]
         peer_list = ", ".join(f"@{aid}" for aid in peer_agents) if peer_agents else "(none)"
 
         prompt_parts = [

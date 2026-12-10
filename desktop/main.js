@@ -121,14 +121,25 @@ function waitForHealth() {
 function createMainWindow() {
     const preloadPath = path.join(__dirname, 'preload.js');
 
+    // Windows 11 WinUI 3 / Fluent Design native title bar overlay
+    const isWin32 = process.platform === 'win32';
+
     mainWindow = new BrowserWindow({
         width: 1280,
         height: 820,
         minWidth: 1024,
         minHeight: 700,
         title: 'HarnessMesh',
-        backgroundColor: '#1e1e1e',
+        backgroundColor: '#1c1c1c',
         show: false,
+        titleBarStyle: 'hidden',
+        titleBarOverlay: {
+            color: '#1c1c1c',
+            symbolColor: '#e5e5e5',
+            height: 36
+        },
+        autoHideMenuBar: true,
+        ...(isWin32 && { backgroundMaterial: 'mica' }),
         webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,

@@ -41,6 +41,7 @@
         newSessionBtn: document.getElementById('newSessionBtn'),
         taskHistorySelect: document.getElementById('taskHistorySelect'),
         globalPermissionSelect: document.getElementById('globalPermissionSelect'),
+        addAgentSelect: document.getElementById('addAgentSelect'),
         agentRoster: document.getElementById('agentRoster'),
         killAllBtn: document.getElementById('killAllBtn'),
 
@@ -247,7 +248,7 @@
                         <span class="event-sender">${escapeHtml(msg.sender || 'system')}</span>
                         <span class="event-time">${formatTime(ts)}</span>
                     </div>
-                    <div class="event-message">${formatRichText(msg.content || '')}</div>
+                    <div class="event-message harness-markdown">${formatRichText(msg.content || '')}</div>
                 </div>
             `;
             els.chatMessages.appendChild(card);
@@ -493,7 +494,7 @@
                         <div class="thinking-body"></div>
                     </details>
                     <div class="tool-activity-list"></div>
-                    <div class="event-message"></div>
+                    <div class="event-message harness-markdown"></div>
                 </div>
             `;
             els.chatMessages.appendChild(card);
@@ -582,8 +583,10 @@
     // UI UPDATES
     // ==========================================
     function updateModeBadge() {
-        els.modeBadge.textContent = state.mode.toUpperCase();
-        els.modeBadge.classList.toggle('demo', state.mode === 'demo');
+        document.querySelectorAll('.mode-badge').forEach(badge => {
+            badge.textContent = state.mode.toUpperCase();
+            badge.classList.toggle('demo', state.mode === 'demo');
+        });
     }
 
     function updateHopCounter() {
@@ -591,18 +594,45 @@
         els.hopCounter.textContent = `Hops: ${state.hopCount} / ${max}`;
     }
 
+    function getSessionAgents() {
+        const assigned = state.activeTask?.assigned_agents;
+        const strict = Boolean(state.activeTask?.metadata?.strict_agents);
+        if (Array.isArray(assigned) && (assigned.length > 0 || strict)) {
+            const allowed = new Set(assigned);
+            return state.agents.filter(a => allowed.has(a.id));
+        }
+        return state.agents;
+    }
+
+    function updateAddAgentSelect() {
+        if (!els.addAgentSelect) return;
+        const activeIds = new Set(getSessionAgents().map(a => a.id));
+        const available = state.agents.filter(a => !activeIds.has(a.id));
+
+        els.addAgentSelect.innerHTML = '<option value="">+ Add Agent to Chat…</option>';
+        available.forEach(a => {
+            const opt = document.createElement('option');
+            opt.value = a.id;
+            opt.textContent = `+ ${a.name} (@${a.id})`;
+            els.addAgentSelect.appendChild(opt);
+        });
+        els.addAgentSelect.hidden = available.length === 0;
+    }
+
     function updateAgentRoster() {
         els.agentRoster.innerHTML = '';
+        const sessionAgents = getSessionAgents();
+        updateAddAgentSelect();
 
-        if (state.agents.length === 0) {
+        if (sessionAgents.length === 0) {
             const li = document.createElement('li');
             li.className = 'agent-item';
-            li.innerHTML = '<span class="agent-name" style="color: var(--fg-muted);">No agents connected</span>';
+            li.innerHTML = '<span class="agent-name" style="color: var(--fg-muted);">No agents in this chat — use "+ Add Agent" below</span>';
             els.agentRoster.appendChild(li);
             return;
         }
 
-        state.agents.forEach(agent => {
+        sessionAgents.forEach(agent => {
             const li = document.createElement('li');
             li.className = 'agent-item';
             li.dataset.agentId = agent.id;
@@ -628,6 +658,7 @@
                         <option value="ask_approval" ${agent.permission_profile === 'ask_approval' ? 'selected' : ''}>Ask Approval</option>
                         <option value="turbo" ${agent.permission_profile === 'turbo' ? 'selected' : ''}>⚡ Turbo (Full)</option>
                     </select>
+                    <button type="button" class="agent-remove-btn" data-agent-id="${escapeHtml(agent.id)}" title="Remove @${escapeHtml(agent.id)} from this chat" aria-label="Remove ${escapeHtml(agent.name)}">×</button>
                 </div>
                 <select class="agent-model-select" data-agent-id="${escapeHtml(agent.id)}" aria-label="Model for ${escapeHtml(agent.name)}">
                     ${modelOptions}
@@ -644,12 +675,46 @@
         els.agentRoster.querySelectorAll('.agent-model-select').forEach(select => {
             select.addEventListener('change', handleModelChange);
         });
+        els.agentRoster.querySelectorAll('.agent-remove-btn').forEach(btn => {
+            btn.addEventListener('click', handleRemoveAgentFromSession);
+        });
+    }
+
+    async function handleAddAgentToSession(e) {
+        const agentId = e.target.value;
+        if (!agentId) return;
+        e.target.value = '';
+        try {
+            const res = await apiRequest('/api/task/agents/add', {
+                method: 'POST',
+                body: { agent_id: agentId }
+            });
+            if (res.state) handleStatePayload(res.state);
+        } catch (err) {
+            console.error('[HarnessMesh] Add agent failed:', err);
+            alert(`Add agent failed: ${err.message}`);
+        }
+    }
+
+    async function handleRemoveAgentFromSession(e) {
+        const agentId = e.currentTarget.dataset.agentId;
+        if (!agentId) return;
+        try {
+            const res = await apiRequest('/api/task/agents/remove', {
+                method: 'POST',
+                body: { agent_id: agentId }
+            });
+            if (res.state) handleStatePayload(res.state);
+        } catch (err) {
+            console.error('[HarnessMesh] Remove agent failed:', err);
+            alert(`Remove agent failed: ${err.message}`);
+        }
     }
 
     function updateAgentChips() {
         els.agentChips.innerHTML = '';
 
-        state.agents.forEach(agent => {
+        getSessionAgents().forEach(agent => {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'agent-chip';
@@ -728,11 +793,7 @@
         const content = event.content || event.message || JSON.stringify(event.payload || event, null, 2);
 
         if (typeof content === 'string') {
-            // Simple markdown-like formatting for code blocks
-            messageHtml = escapeHtml(content)
-                .replace(/```(\w+)?\n([\s\S]*?)```/g, '<pre><code class="lang-$1">$2</code></pre>')
-                .replace(/`([^`]+)`/g, '<code>$1</code>')
-                .replace(/\n/g, '<br>');
+            messageHtml = formatRichText(content);
         } else {
             messageHtml = '<pre>' + escapeHtml(JSON.stringify(content, null, 2)) + '</pre>';
         }
@@ -746,7 +807,7 @@
                     <span class="event-time">${formatTime(timestamp)}</span>
                     <span class="event-type-badge">${escapeHtml(eventType)}</span>
                 </div>
-                <div class="event-message">${messageHtml}</div>
+                <div class="event-message harness-markdown">${messageHtml}</div>
             </div>
         `;
 
@@ -1003,6 +1064,9 @@
             });
         }
 
+        if (els.addAgentSelect) {
+            els.addAgentSelect.addEventListener('change', handleAddAgentToSession);
+        }
         if (els.globalPermissionSelect) {
             els.globalPermissionSelect.addEventListener('change', async (e) => {
                 const profile = e.target.value;

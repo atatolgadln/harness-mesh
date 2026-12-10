@@ -68,6 +68,11 @@ class ModelRequest(BaseModel):
     model: str = Field(..., min_length=1, max_length=120)
 
 
+class TaskAgentRequest(BaseModel):
+    """Add or remove an agent from the active session."""
+    agent_id: str = Field(..., min_length=1, max_length=64)
+
+
 AGENT_MODEL_CATALOG: dict[str, list[dict[str, str]]] = {
     "antigravity": [
         {"id": "gemini-4-neon-medium", "label": "Gemini 4 Neon (Medium)"},
@@ -341,8 +346,13 @@ def create_app(
     @app.get("/api/state", response_model=StateResponse)
     async def get_state() -> StateResponse:
         """Get full state snapshot for UI initialization."""
+        global _active_task
         if not _orchestrator or not _active_task:
             raise HTTPException(status_code=503, detail="Server not initialized")
+
+        refreshed = await _orchestrator.get_task(_active_task.id)
+        if refreshed:
+            _active_task = refreshed
 
         agents_data = []
         for reg in _orchestrator.list_agents():
@@ -503,14 +513,61 @@ def create_app(
         if not _orchestrator or not _active_task:
             raise HTTPException(status_code=503, detail="Server not initialized")
 
+        current = await _orchestrator.get_task(_active_task.id)
+        if current:
+            _active_task = current
+
         if _active_task.status != "paused":
             return JSONResponse({"status": "not_paused", "task_id": _active_task.id})
 
-        _active_task = await _orchestrator.resume_task(_active_task.id, request.extra_hops)
-        if not _active_task:
+        resumed = await _orchestrator.resume_task(_active_task.id, request.extra_hops)
+        if not resumed:
             raise HTTPException(status_code=400, detail="Failed to resume task")
+        _active_task = resumed
 
+        state = await get_state()
+        await _broadcast_raw({"type": "state", "payload": state.model_dump(mode="json")})
         return JSONResponse({"status": "resumed", "task": _active_task.model_dump(mode="json")})
+
+    @app.post("/api/task/agents/add")
+    async def add_agent_to_task(request: TaskAgentRequest) -> JSONResponse:
+        """Add a registered agent to the active session."""
+        global _active_task
+        if not _orchestrator or not _active_task or not _orchestrator._db:
+            raise HTTPException(status_code=503, detail="Server not initialized")
+        if not _orchestrator.get_agent(request.agent_id):
+            raise HTTPException(status_code=404, detail=f"Agent {request.agent_id} not found")
+
+        current = await _orchestrator.get_task(_active_task.id)
+        if current:
+            _active_task = current
+        _active_task.metadata["strict_agents"] = True
+        if request.agent_id not in _active_task.assigned_agents:
+            _active_task.assigned_agents.append(request.agent_id)
+            await _orchestrator._db.update_task(_active_task)
+
+        state = await get_state()
+        await _broadcast_raw({"type": "state", "payload": state.model_dump(mode="json")})
+        return JSONResponse({"status": "added", "agent_id": request.agent_id, "state": state.model_dump(mode="json")})
+
+    @app.post("/api/task/agents/remove")
+    async def remove_agent_from_task(request: TaskAgentRequest) -> JSONResponse:
+        """Remove an agent from the active session."""
+        global _active_task
+        if not _orchestrator or not _active_task or not _orchestrator._db:
+            raise HTTPException(status_code=503, detail="Server not initialized")
+
+        current = await _orchestrator.get_task(_active_task.id)
+        if current:
+            _active_task = current
+        _active_task.metadata["strict_agents"] = True
+        if request.agent_id in _active_task.assigned_agents:
+            _active_task.assigned_agents.remove(request.agent_id)
+            await _orchestrator._db.update_task(_active_task)
+
+        state = await get_state()
+        await _broadcast_raw({"type": "state", "payload": state.model_dump(mode="json")})
+        return JSONResponse({"status": "removed", "agent_id": request.agent_id, "state": state.model_dump(mode="json")})
 
     @app.post("/api/task/kill")
     async def kill_task() -> JSONResponse:
@@ -543,15 +600,20 @@ def create_app(
 
     @app.get("/api/tasks")
     async def list_tasks(limit: int = 30) -> JSONResponse:
-        """List recent sessions/tasks from SQLite."""
+        """List recent non-empty sessions/tasks (plus the current active task) from SQLite."""
         if not _orchestrator or not _orchestrator._db:
             raise HTTPException(status_code=503, detail="Server not initialized")
 
+        active_id = _active_task.id if _active_task else None
+        await _orchestrator._db.delete_empty_tasks(exclude_task_id=active_id)
         tasks = await _orchestrator._db.list_tasks()
-        tasks.sort(key=lambda t: t.created_at, reverse=True)
+        tasks.sort(
+            key=lambda t: t.created_at.replace(tzinfo=None) if t.created_at.tzinfo else t.created_at,
+            reverse=True,
+        )
         limited = tasks[: max(1, min(limit, 100))]
         return JSONResponse({
-            "active_task_id": _active_task.id if _active_task else None,
+            "active_task_id": active_id,
             "tasks": [t.model_dump(mode="json") for t in limited],
         })
 

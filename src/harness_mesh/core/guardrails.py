@@ -42,7 +42,11 @@ class GuardrailEngine:
 
     def check_hop_limit(self, task: TaskCard, agent_config: AgentConfig) -> GuardrailResult:
         """Check if task has exceeded maximum hops."""
-        max_hops = agent_config.max_hops or self.default_max_hops
+        max_hops = (
+            task.max_hops
+            if task.max_hops > self.default_max_hops
+            else (agent_config.max_hops or self.default_max_hops)
+        )
         if task.hop_count >= max_hops:
             return GuardrailResult(
                 allowed=False,

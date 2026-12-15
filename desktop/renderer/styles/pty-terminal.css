@@ -1,0 +1,172 @@
+/* HarnessMesh — Interactive PTY Terminal UI */
+
+.pty-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border, #333);
+    background: var(--bg-secondary, #1f1f1f);
+    flex-wrap: wrap;
+}
+
+.pty-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.pty-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #6b7280;
+    flex: 0 0 auto;
+}
+.pty-status-dot[data-status="open"] { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, .7); }
+.pty-status-dot[data-status="connecting"] { background: #eab308; }
+.pty-status-dot[data-status="error"] { background: #ef4444; }
+.pty-status-dot[data-status="exited"] { background: #f59e0b; }
+
+.pty-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #333);
+    color: var(--fg-secondary, #a3a3a3);
+    background: var(--bg-tertiary, #262626);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 320px;
+}
+.pty-badge-ok { color: #86efac; border-color: rgba(34, 197, 94, .45); background: rgba(34, 197, 94, .12); }
+.pty-badge-pending { color: #fde68a; border-color: rgba(234, 179, 8, .45); background: rgba(234, 179, 8, .12); }
+.pty-badge-warn { color: #fcd34d; border-color: rgba(245, 158, 11, .45); background: rgba(245, 158, 11, .12); }
+.pty-badge-error { color: #fca5a5; border-color: rgba(239, 68, 68, .45); background: rgba(239, 68, 68, .12); }
+
+.pty-actions {
+    display: inline-flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.pty-btn {
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+    padding: 3px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border, #3a3a3a);
+    background: var(--bg-tertiary, #2a2a2a);
+    color: var(--fg-primary, #e5e5e5);
+    cursor: pointer;
+    line-height: 1.4;
+}
+.pty-btn:hover:not(:disabled) { background: var(--bg-hover, #333); border-color: #555; }
+.pty-btn:disabled { opacity: .5; cursor: default; }
+.pty-btn-primary { background: var(--accent, #3b82f6); border-color: var(--accent, #3b82f6); color: #fff; }
+
+.pty-xterm {
+    height: 300px;
+    min-height: 180px;
+    padding: 6px 8px;
+    background: #141414;
+    overflow: hidden;
+}
+.pty-xterm[hidden] { display: none; }
+
+.pty-fallback {
+    display: flex;
+    flex-direction: column;
+    min-height: 180px;
+}
+.pty-fallback[hidden] { display: none; }
+
+.pty-fallback-screen {
+    height: 260px;
+    overflow-y: auto;
+    padding: 8px 10px;
+    background: #141414;
+    color: #e5e5e5;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 12.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-bottom: 1px solid var(--border, #333);
+}
+
+.pty-cursor {
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    margin-left: 1px;
+    vertical-align: text-bottom;
+    background: #e5e5e5;
+    animation: pty-blink 1.05s steps(2, start) infinite;
+}
+@keyframes pty-blink { to { visibility: hidden; } }
+
+.pty-fallback-input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background: var(--bg-secondary, #1f1f1f);
+}
+
+.pty-fallback-prompt {
+    color: #86efac;
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pty-fallback-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: var(--bg-tertiary, #262626);
+    border: 1px solid var(--border, #3a3a3a);
+    border-radius: 5px;
+    color: var(--fg-primary, #e5e5e5);
+    padding: 5px 8px;
+    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+    font-size: 12.5px;
+    outline: none;
+}
+.pty-fallback-input:focus { border-color: var(--accent, #3b82f6); }
+
+/* ANSI SGR colors for the built-in fallback */
+.pty-bold { font-weight: 700; }
+.pty-dim { opacity: .65; }
+.pty-italic { font-style: italic; }
+.pty-underline { text-decoration: underline; }
+.pty-reverse { background: #e5e5e5; color: #141414; }
+.pty-fg-black { color: #3f3f46; }
+.pty-fg-red { color: #f87171; }
+.pty-fg-green { color: #86efac; }
+.pty-fg-yellow { color: #fde68a; }
+.pty-fg-blue { color: #93c5fd; }
+.pty-fg-magenta { color: #f0abfc; }
+.pty-fg-cyan { color: #67e8f9; }
+.pty-fg-white { color: #e5e5e5; }
+.pty-fg-bright-black { color: #a1a1aa; }
+.pty-fg-bright-red { color: #fecaca; }
+.pty-fg-bright-green { color: #bbf7d0; }
+.pty-fg-bright-yellow { color: #fef08a; }
+.pty-fg-bright-blue { color: #bfdbfe; }
+.pty-fg-bright-magenta { color: #f5d0fe; }
+.pty-fg-bright-cyan { color: #a5f3fc; }
+.pty-fg-bright-white { color: #ffffff; }
+.pty-bg-black { background-color: #3f3f46; }
+.pty-bg-red { background-color: #7f1d1d; }
+.pty-bg-green { background-color: #14532d; }
+.pty-bg-yellow { background-color: #713f12; }
+.pty-bg-blue { background-color: #1e3a8a; }
+.pty-bg-magenta { background-color: #701a75; }
+.pty-bg-cyan { background-color: #164e63; }
+.pty-bg-white { background-color: #d4d4d8; color: #141414; }

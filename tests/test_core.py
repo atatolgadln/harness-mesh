@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -563,3 +564,56 @@ async def test_set_agent_permission_updates_profile_and_worktree(
 
     finally:
         await orchestrator.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_during_inflight_agent_turn_does_not_raise(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    """Calling shutdown() while an agent turn is in-flight must not raise AttributeError on _db."""
+    entered_send = asyncio.Event()
+    release_send = asyncio.Event()
+
+    class SlowAdapter(MockAdapter):
+        async def send(
+            self, prompt: str, session_id: str | None = None
+        ) -> AsyncIterator[AgentEvent]:
+            entered_send.set()
+            await release_send.wait()
+            yield AgentEvent(
+                type=EventType.TOKEN,
+                agent_id=self.config.id,
+                task_id="",
+                payload={"token": "late response @peer"},
+            )
+
+    orchestrator = Orchestrator(db=database, worktree_manager=None)
+    cfg = AgentConfig(
+        id="slow_agent",
+        name="Slow Agent",
+        role="coder",
+        permission_profile=PermissionProfile.READ_ONLY,
+    )
+    await orchestrator.register_agent(cfg, SlowAdapter(cfg, response_delay=0, enable_file_ops=False))
+    task = await orchestrator.create_task(
+        title="Shutdown Race Test",
+        description="Verify shutdown during in-flight turn",
+        assigned_agents=["slow_agent"],
+    )
+
+    turn_task = asyncio.create_task(
+        orchestrator.handle_user_message(task.id, "@slow_agent start work")
+    )
+    await asyncio.wait_for(entered_send.wait(), timeout=2.0)
+
+    # Shutdown while adapter.send() is still awaiting
+    await orchestrator.shutdown()
+    release_send.set()
+
+    # Must finish cleanly without AttributeError: 'NoneType' object has no attribute 'update_task'
+    await asyncio.wait_for(turn_task, timeout=2.0)
+
+    # pause_task and resume_task must also return None cleanly when _db is None
+    assert await orchestrator.pause_task(task.id, "after shutdown") is None
+    assert await orchestrator.resume_task(task.id, extra_hops=2) is None

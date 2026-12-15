@@ -51,6 +51,27 @@ class MockAdapter(BaseAgentAdapter):
         self._running = True
         self._session_id = f"mock-session-{self.config.id}-{random.randint(1000, 9999)}"
 
+    def build_command(self, prompt: str, session_id: str | None = None) -> list[str]:
+        """Build the CLI command for the mock adapter (for testing).
+        
+        This method is deterministic and unit-testable.
+        """
+        # Mock adapter doesn't use CLI, but return a representation for testing
+        profile = self.config.permission_profile
+        from harness_mesh.core.models import PermissionProfile
+        
+        cmd = ["mock-adapter"]
+        if profile == PermissionProfile.READ_ONLY:
+            cmd.append("--read-only")
+        elif profile == PermissionProfile.WORKTREE_WRITE:
+            cmd.append("--worktree-write")
+        elif profile == PermissionProfile.ASK_APPROVAL:
+            cmd.append("--ask-approval")
+        elif profile == PermissionProfile.TURBO:
+            cmd.append("--turbo")
+        cmd.extend(["-m", self.config.model, prompt])
+        return cmd
+
     async def send(
         self, prompt: str, session_id: str | None = None
     ) -> Any:  # AsyncIterator[AgentEvent]
@@ -89,7 +110,8 @@ class MockAdapter(BaseAgentAdapter):
 
         # Simulate potential file operation
         if self.enable_file_ops and random.random() < 0.3:
-            await self._simulate_file_operation()
+            async for event in self._simulate_file_operation():
+                yield event
 
         # Simulate @mention if triggered
         if mentions and random.random() < self.mention_probability:

@@ -1,0 +1,279 @@
+/* ==========================================
+   PHASE D2 — LIVE CONTEXT FIDELITY METER
+   Slim per-agent "Bağlam: %X" bar under each sidebar agent card,
+   green -> amber (>=75%) -> red (>=90%), with one-click Compact + Memory.
+   Also Phase D4 — Diff hunk context badge ("ⓘ") + inline rationale banner.
+   ========================================== */
+
+/* ---- Agent card context row ---- */
+.agent-context-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  margin-top: 2px;
+  border-radius: var(--radius-small, 4px);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--card-border, rgba(255, 255, 255, 0.075));
+}
+
+.agent-context-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-context-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--fg-secondary, #c8c8c8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-context-pct {
+  display: none;
+}
+
+.agent-context-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+
+.agent-context-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--success, #10b981);
+  transition: width var(--duration-normal, 200ms) var(--easing-standard, ease), background var(--duration-fast, 120ms);
+  width: 0%;
+}
+
+/* Green -> amber -> red thresholds */
+.agent-context-row.level-warning .agent-context-fill {
+  background: var(--warning, #f59e0b);
+}
+.agent-context-row.level-danger .agent-context-fill {
+  background: var(--error, #ef4444);
+}
+.agent-context-row.level-warning .agent-context-label {
+  color: var(--warning, #f59e0b);
+}
+.agent-context-row.level-danger .agent-context-label {
+  color: var(--error, #ef4444);
+}
+.agent-context-row.level-danger {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+.agent-context-row.level-warning {
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+/* One-click Compact + Memory button (hidden below 75% unless hovered) */
+.agent-context-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  border-radius: var(--radius-small, 4px);
+  border: 1px solid var(--card-border, rgba(255, 255, 255, 0.075));
+  background: var(--card-rest, rgba(255, 255, 255, 0.045));
+  color: var(--fg-secondary, #c8c8c8);
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0;
+  max-width: 0;
+  overflow: hidden;
+  padding-left: 0;
+  padding-right: 0;
+  border-width: 0;
+  transition: opacity var(--duration-fast, 120ms), max-width var(--duration-normal, 200ms), background var(--duration-fast, 120ms), color var(--duration-fast, 120ms), border-color var(--duration-fast, 120ms);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.agent-context-row:hover .agent-context-compact-btn,
+.agent-context-row:focus-within .agent-context-compact-btn,
+.agent-context-row.is-hot .agent-context-compact-btn {
+  opacity: 1;
+  max-width: 140px;
+  padding: 1px 6px;
+  border-width: 1px;
+}
+
+.agent-context-compact-btn:hover {
+  background: var(--accent-subtle, rgba(99, 102, 241, 0.15));
+  border-color: var(--accent-border, rgba(99, 102, 241, 0.4));
+  color: var(--fg-primary, #fff);
+}
+
+.agent-context-row.is-hot .agent-context-compact-btn {
+  background: var(--accent-subtle, rgba(99, 102, 241, 0.15));
+  border-color: var(--accent-border, rgba(99, 102, 241, 0.4));
+  color: var(--fg-primary, #fff);
+}
+
+.agent-context-compact-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.agent-context-compact-btn.busy svg {
+  animation: spin 1s linear infinite;
+}
+
+.agent-context-compact-btn:focus-visible {
+  outline: none;
+  opacity: 1;
+  max-width: 140px;
+  padding: 1px 6px;
+  border-width: 1px;
+  box-shadow: 0 0 0 2px var(--mica-base, #1c1c1c), 0 0 0 4px var(--accent, #6366f1);
+}
+
+/* Footer Compact button highlight when fire is hot (>= 75%) */
+.chat-footer-btn.compact-hot {
+  border-color: var(--warning, #f59e0b);
+  color: var(--warning, #f59e0b);
+}
+.chat-footer-btn.compact-hot:hover {
+  border-color: var(--error, #ef4444);
+  color: var(--error, #ef4444);
+}
+
+/* Compact density tweaks */
+:root[data-density="compact"] .agent-context-row { padding: 4px 6px; gap: 3px; }
+:root[data-density="compact"] .agent-context-label { font-size: 10px; }
+:root[data-density="compact"] .agent-context-compact-btn { font-size: 9px; }
+
+/* ==========================================
+   PHASE D4 — DIFF HUNK CONTEXT BADGE (ⓘ)
+   ========================================== */
+
+.diff-hunk-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--card-border, rgba(255, 255, 255, 0.075));
+  background: var(--card-rest, rgba(255, 255, 255, 0.045));
+  color: var(--fg-secondary, #c8c8c8);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--duration-fast, 120ms), color var(--duration-fast, 120ms), border-color var(--duration-fast, 120ms);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.diff-hunk-info-btn:hover,
+.diff-hunk-info-btn[aria-expanded="true"] {
+  background: var(--accent-subtle, rgba(99, 102, 241, 0.15));
+  border-color: var(--accent-border, rgba(99, 102, 241, 0.4));
+  color: var(--accent, #6366f1);
+}
+
+.diff-hunk-info-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--mica-base, #1c1c1c), 0 0 0 4px var(--accent, #6366f1);
+}
+
+.diff-hunk-info-btn.is-loading {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+/* Inline single-line rationale banner below the hunk header */
+.diff-hunk-context-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  margin: 2px 0 2px 10px;
+  border-left: 2px solid var(--accent, #6366f1);
+  border-radius: 0 var(--radius-small, 4px) var(--radius-small, 4px) 0;
+  background: var(--accent-subtle, rgba(99, 102, 241, 0.1));
+  color: var(--fg-secondary, #c8c8c8);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.diff-hunk-context-banner.is-empty {
+  border-left-color: var(--fg-disabled, #6a6a6a);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--fg-tertiary, #9a9a9a);
+}
+
+.diff-hunk-context-sender {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--accent, #6366f1);
+}
+
+.diff-hunk-context-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-hunk-context-jump {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-small, 4px);
+  border: 1px solid var(--accent-border, rgba(99, 102, 241, 0.4));
+  background: transparent;
+  color: var(--accent, #6366f1);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.6;
+  cursor: pointer;
+  transition: background var(--duration-fast, 120ms), color var(--duration-fast, 120ms);
+}
+
+.diff-hunk-context-jump:hover {
+  background: var(--accent, #6366f1);
+  color: var(--fg-on-accent, #fff);
+}
+
+/* Highlight the jumped-to chat message */
+.event-card.hunk-context-flash {
+  animation: hunkContextFlash 1.8s ease-out;
+}
+
+@keyframes hunkContextFlash {
+  0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.7); }
+  40% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.35); }
+  100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+}
+
+/* In split view the banner sits flush inside the narrow hunk bar column */
+.diff-split-content .diff-hunk-context-banner {
+  margin: 2px 0 4px;
+  max-width: 100%;
+}

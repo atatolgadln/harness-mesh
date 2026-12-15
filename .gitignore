@@ -35,6 +35,7 @@ ENV/
 # Desktop Electron app
 desktop/node_modules/
 desktop/dist/
+desktop/backend/
 
 # Testing
 .pytest_cache/
@@ -63,3 +64,11 @@ dmypy.json
 
 # Build
 *.egg-info/
+
+# Secrets & certificates
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12

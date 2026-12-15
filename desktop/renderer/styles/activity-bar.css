@@ -1,0 +1,157 @@
+/* ==========================================
+   ACTIVITY BAR (44px left rail)
+   ========================================== */
+
+:root {
+  --activity-bar-width: 44px;
+}
+
+.activity-bar {
+  position: fixed;
+  top: var(--titlebar-height);
+  left: 0;
+  bottom: var(--statusbar-height, 26px);
+  width: var(--activity-bar-width);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0;
+  gap: 2px;
+  background: var(--nav-pane);
+  border-right: 1px solid var(--border-subtle, rgba(255,255,255,0.06));
+  z-index: 900;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.activity-item {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--fg-tertiary, #9a9a9a);
+  cursor: pointer;
+  transition: color var(--duration-fast, 100ms) var(--easing-standard, ease),
+              background var(--duration-fast, 100ms) var(--easing-standard, ease);
+}
+
+.activity-item svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+/* Hover state */
+.activity-item:hover {
+  color: var(--fg-primary, #fff);
+  background: var(--card-hover, rgba(255,255,255,0.06));
+}
+
+/* Active view: accent left indicator + tinted icon */
+.activity-item.active {
+  color: var(--accent, #60cdff);
+  background: var(--accent-subtle, rgba(96,205,255,0.12));
+}
+.activity-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent, #60cdff);
+}
+
+/* Focus ring */
+.activity-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent, #60cdff);
+}
+
+/* Badge (optional notification dot / count) */
+.activity-badge {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--accent, #60cdff);
+  color: var(--fg-on-accent, #000);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  font-family: var(--font-mono, monospace);
+}
+.activity-badge:empty { display: none; }
+
+/* Spacer pushing bottom tools to the bottom */
+.activity-spacer { flex: 1 1 auto; }
+
+/* Secondary rail group (settings / hooks / shortcuts / theme) */
+.activity-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: 6px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.06));
+  width: 100%;
+}
+
+.activity-item.activity-tools {
+  color: var(--fg-tertiary, #9a9a9a);
+}
+.activity-item.activity-tools:hover { color: var(--fg-primary, #fff); }
+
+/* Sidebar is shifted right by the activity bar width; grid gains a leading column.
+   Layout columns: [activity 44px] [sidebar] [splitter] [chat] [splitter] [drawer] */
+.app {
+  padding-left: var(--activity-bar-width);
+}
+
+/* Sidebar scrolls inside its own column (offset by titlebar top + statusbar bottom) */
+.sidebar {
+  max-height: calc(100vh - var(--statusbar-height, 26px) - var(--content-offset-top, 36px));
+}
+.sidebar.collapsed .sidebar-section { display: none; }
+
+/* Sidebar view switching — each view is a stack of sidebar sections */
+.sidebar-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+}
+.sidebar-view[hidden] { display: none; }
+
+/* Only sections tagged with the active data-view value are shown (never when collapsed).
+   When no view-* class has been applied yet (JS not ready), fall back to showing everything. */
+.sidebar[class*="view-"] .sidebar-section[data-view] { display: none; }
+.sidebar:not(.collapsed).view-chats .sidebar-section[data-view="chats"],
+.sidebar:not(.collapsed).view-agents .sidebar-section[data-view="agents"],
+.sidebar:not(.collapsed).view-files .sidebar-section[data-view="files"] { display: flex; }
+
+/* Sidebar collapse still hides the column; activity bar remains for re-expanding */
+.app .sidebar.collapsed {
+  min-width: var(--sidebar-collapsed-width);
+}
+
+/* Responsive: below 900px the activity bar stays as a narrow left rail, and
+   sidebar view filtering is neutralized so the stacked/mobile layout shows all sections. */
+@media (max-width: 900px) {
+  :root { --activity-bar-width: 40px; }
+  .activity-item { width: 40px; height: 40px; }
+  .app { padding-left: var(--activity-bar-width); }
+  #sidebar:not(.collapsed) .sidebar-section[data-view] { display: flex !important; }
+}

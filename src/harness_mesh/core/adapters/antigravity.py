@@ -16,6 +16,72 @@ from harness_mesh.core.adapters.base import BaseAgentAdapter
 from harness_mesh.core.models import AgentConfig, AgentEvent, EventType, PermissionProfile
 
 
+def _stringify_and_cap(value: Any, max_chars: int) -> str:
+    """Convert tool input/output values to a string and cap length cleanly."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, indent=2)
+        except TypeError:
+            text = str(value)
+    if len(text) > max_chars:
+        return text[:max_chars] + "\n... [truncated]"
+    return text
+
+
+def _extract_step_output(step: dict[str, Any], tool_result: dict[str, Any], metadata: dict[str, Any]) -> str:
+    """Extract combined tool output/result/error text from an Antigravity step_update."""
+    for container in (step, tool_result, metadata):
+        for key in ("output", "result", "response"):
+            val = container.get(key)
+            if val not in (None, ""):
+                return _stringify_and_cap(val, 6000)
+
+    parts: list[str] = []
+    for container in (step, tool_result, metadata):
+        stdout = container.get("stdout")
+        stderr = container.get("stderr")
+        if stdout not in (None, ""):
+            parts.append(_stringify_and_cap(stdout, 6000))
+        if stderr not in (None, ""):
+            parts.append(_stringify_and_cap(stderr, 6000))
+        if parts:
+            return _stringify_and_cap("\n".join(parts), 6000)
+
+    for container in (step, tool_result, metadata):
+        err = container.get("error")
+        if err not in (None, ""):
+            return _stringify_and_cap(err, 6000)
+
+    return ""
+
+
+def _extract_step_exit_code(step: dict[str, Any], tool_result: dict[str, Any], metadata: dict[str, Any]) -> int | None:
+    """Extract integer exit code if present in step/tool_result/metadata."""
+    for container in (step, tool_result, metadata):
+        for key in ("exit_code", "exitCode", "exit", "returncode"):
+            val = container.get(key)
+            if isinstance(val, int) and not isinstance(val, bool):
+                return val
+    return None
+
+
+INTERACTIVE_QUESTION_TOOLS: frozenset[str] = frozenset({"question", "ask_question"})
+
+
+def _extract_interactive_questions(tool_name: str, tool_input: Any) -> list[dict[str, Any]]:
+    """Return the structured question list when the tool is an interactive question prompt."""
+    if str(tool_name or "").lower() not in INTERACTIVE_QUESTION_TOOLS:
+        return []
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    if not isinstance(questions, list):
+        return []
+    return [q for q in questions if isinstance(q, dict)]
+
+
 def _find_agy_binary() -> str | None:
     """Locate the official ``agy`` CLI on PATH or in standard Windows install dirs."""
     found = shutil.which("agy")
@@ -45,6 +111,31 @@ class AntigravityAdapter(BaseAgentAdapter):
         self._sdk_context: Any = None
         self._agy_binary: str | None = None
 
+    def build_command(self, prompt: str, session_id: str | None = None) -> list[str]:
+        """Build the CLI command for the given prompt and permission profile.
+        
+        This method is deterministic and unit-testable.
+        """
+        agy_bin = self._agy_binary or "agy"
+        command = [agy_bin, "-p", prompt, "--output-format", "stream-json"]
+        
+        profile = self.config.permission_profile
+        if profile == PermissionProfile.READ_ONLY:
+            command.append("--mode=plan")
+        elif profile == PermissionProfile.WORKTREE_WRITE:
+            command.append("--mode=accept-edits")
+        elif profile == PermissionProfile.ASK_APPROVAL:
+            command.append("--mode=accept-edits")
+        elif profile == PermissionProfile.TURBO:
+            command.extend(["--mode=auto", "--dangerously-skip-permissions"])
+        
+        if self.config.model and self.config.model not in ("antigravity", "default", "gpt-4"):
+            command.extend(["--model", self.config.model])
+        if session_id or self._session_id:
+            command.extend(["--resume", session_id or self._session_id or ""])
+        
+        return command
+
     async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
         self._workdir = Path(workdir).resolve()
         self._agy_binary = _find_agy_binary()
@@ -62,12 +153,12 @@ class AntigravityAdapter(BaseAgentAdapter):
 
         # Prefer official `agy` CLI (uses Google/Antigravity account login, no API key needed)
         if self._agy_binary is not None:
-            async for event in self._send_cli(prompt):
+            async for event in self._send_cli(prompt, session_id):
                 yield event
             return
 
         if self._sdk is None:
-            async for event in self._send_cli(prompt):
+            async for event in self._send_cli(prompt, session_id):
                 yield event
             return
 
@@ -134,20 +225,9 @@ class AntigravityAdapter(BaseAgentAdapter):
         if self._sdk_agent.conversation_id:
             self._session_id = self._sdk_agent.conversation_id
 
-    async def _send_cli(self, prompt: str) -> AsyncIterator[AgentEvent]:
+    async def _send_cli(self, prompt: str, session_id: str | None = None) -> AsyncIterator[AgentEvent]:
         assert self._workdir is not None
-        agy_bin = self._agy_binary or "agy"
-        command = [agy_bin, "-p", prompt, "--output-format", "stream-json"]
-        if self.config.permission_profile == PermissionProfile.READ_ONLY:
-            command.append("--mode=plan")
-        elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:
-            command.append("--mode=accept-edits")
-        elif self.config.permission_profile == PermissionProfile.TURBO:
-            command.extend(["--mode=auto", "--dangerously-skip-permissions"])
-        if self.config.model and self.config.model not in ("antigravity", "default", "gpt-4"):
-            command.extend(["--model", self.config.model])
-        if self._session_id:
-            command.extend(["--resume", self._session_id])
+        command = self.build_command(prompt, session_id)
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -156,6 +236,7 @@ class AntigravityAdapter(BaseAgentAdapter):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                limit=10 * 1024 * 1024,
             )
         except FileNotFoundError as exc:
             raise RuntimeError(
@@ -232,6 +313,8 @@ class AntigravityAdapter(BaseAgentAdapter):
                     elif step_type and step_type not in ("user_input", "agent_response"):
                         tool_info = step.get("tool_info") if isinstance(step.get("tool_info"), dict) else {}
                         params = tool_info.get("parameters") if isinstance(tool_info.get("parameters"), dict) else {}
+                        tool_result = step.get("tool_result") if isinstance(step.get("tool_result"), dict) else {}
+                        metadata = step.get("metadata") if isinstance(step.get("metadata"), dict) else {}
                         tool_name = str(
                             step.get("tool_name") or tool_info.get("name") or step_type
                         )
@@ -252,18 +335,81 @@ class AntigravityAdapter(BaseAgentAdapter):
                         if not detail and params:
                             first_k, first_v = next(iter(params.items()))
                             detail = f"{first_k}={str(first_v)[:80]}"
+
+                        raw_input: Any = (
+                            params.get("CommandLine")
+                            or params.get("command")
+                            or (params if params else None)
+                            or step.get("command")
+                            or step.get("input")
+                            or step.get("path")
+                        )
+                        input_str = _stringify_and_cap(raw_input, 1500)
+                        output_str = _extract_step_output(step, tool_result, metadata)
+                        exit_code = _extract_step_exit_code(step, tool_result, metadata)
+                        state_lower = state.lower()
+                        status_lower = str(step.get("status") or tool_result.get("status") or "").lower()
+                        has_err = bool(
+                            step.get("error") or tool_result.get("error") or metadata.get("error")
+                        )
+                        is_error = (
+                            state_lower in ("error", "failed", "failure")
+                            or status_lower in ("error", "failed", "failure")
+                            or "error" in state_lower
+                            or "fail" in state_lower
+                            or has_err
+                            or (isinstance(exit_code, int) and exit_code != 0)
+                        )
+                        # Include structured steps for update_steps tool
+                        payload = {
+                            "tool": tool_name,
+                            "state": state,
+                            "step_index": step.get("step_index"),
+                            "duration": step.get("duration_seconds"),
+                            "detail": str(detail),
+                            "input": input_str,
+                            "output": output_str,
+                            "exit_code": exit_code,
+                            "is_error": is_error,
+                        }
+                        # If this is an update_steps tool with a steps list, include it
+                        if tool_name == "update_steps":
+                            steps_list = params.get("steps")
+                            if isinstance(steps_list, list):
+                                valid_statuses = {
+                                    "pending",
+                                    "in_progress",
+                                    "done",
+                                    "completed",
+                                    "skipped",
+                                    "failed",
+                                }
+                                payload["steps"] = [
+                                    {
+                                        **step,
+                                        "status": (
+                                            step.get("status")
+                                            if step.get("status") in valid_statuses
+                                            else "pending"
+                                        ),
+                                    }
+                                    for step in steps_list
+                                    if isinstance(step, dict)
+                                ]
+
+                        # Interactive question prompts render as a question card, not an error
+                        questions = _extract_interactive_questions(tool_name, params)
+                        if questions:
+                            payload["is_error"] = False
+                            payload["interactive_question"] = True
+                            payload["questions"] = questions
+
                         yield AgentEvent(
                             type=EventType.TOOL_CALL,
                             agent_id=self.config.id,
                             task_id="",
                             session_id=self._session_id,
-                            payload={
-                                "tool": tool_name,
-                                "state": state,
-                                "step_index": step.get("step_index"),
-                                "duration": step.get("duration_seconds"),
-                                "detail": str(detail),
-                            },
+                            payload=payload,
                         )
 
         return_code = await process.wait()

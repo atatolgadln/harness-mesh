@@ -20,6 +20,33 @@ class ClaudeCodeAdapter(BaseAgentAdapter):
         self._workdir: Path | None = None
         self._mcp_config_path: str | None = None
 
+    def build_command(self, prompt: str, session_id: str | None = None) -> list[str]:
+        """Build the CLI command for the given prompt and permission profile.
+        
+        This method is deterministic and unit-testable.
+        """
+        resume_id = session_id or self._session_id
+        command = ["claude", "-p", prompt, "--output-format", "stream-json"]
+        
+        profile = self.config.permission_profile
+        if profile == PermissionProfile.READ_ONLY:
+            command.extend(["--permission-mode", "plan"])
+        elif profile == PermissionProfile.WORKTREE_WRITE:
+            command.extend(["--permission-mode", "acceptEdits"])
+        elif profile == PermissionProfile.ASK_APPROVAL:
+            command.extend(["--permission-mode", "acceptEdits"])
+        elif profile == PermissionProfile.TURBO:
+            command.append("--dangerously-skip-permissions")
+        
+        if resume_id:
+            command.extend(["--resume", resume_id])
+        if self.config.model and self.config.model not in ("claude-code", "default", "gpt-4"):
+            command.extend(["--model", self.config.model])
+        if self._mcp_config_path:
+            command.extend(["--mcp-config", self._mcp_config_path])
+        
+        return command
+
     async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
         self._workdir = Path(workdir).resolve()
         self._mcp_config_path = mcp_config_path
@@ -31,21 +58,9 @@ class ClaudeCodeAdapter(BaseAgentAdapter):
         if not self._running or self._workdir is None:
             raise RuntimeError(f"Agent {self.config.id} not started")
 
-        resume_id = session_id or self._session_id
-        command = ["claude", "-p", prompt, "--output-format", "stream-json"]
-        if self.config.permission_profile == PermissionProfile.READ_ONLY:
-            command.extend(["--permission-mode", "plan"])
-        elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:
-            command.extend(["--permission-mode", "acceptEdits"])
-        elif self.config.permission_profile == PermissionProfile.TURBO:
-            command.append("--dangerously-skip-permissions")
-        if resume_id:
-            command.extend(["--resume", resume_id])
-            self._session_id = resume_id
-        if self.config.model and self.config.model not in ("claude-code", "default", "gpt-4"):
-            command.extend(["--model", self.config.model])
-        if self._mcp_config_path:
-            command.extend(["--mcp-config", self._mcp_config_path])
+        command = self.build_command(prompt, session_id)
+        if session_id:
+            self._session_id = session_id
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -54,6 +69,7 @@ class ClaudeCodeAdapter(BaseAgentAdapter):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                limit=10 * 1024 * 1024,
             )
         except FileNotFoundError as exc:
             raise RuntimeError(

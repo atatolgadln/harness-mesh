@@ -16,7 +16,7 @@ from harness_mesh.server.api import create_app
 @pytest.fixture
 def temp_repo():
     """Create a temporary git repository for testing."""
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         repo_path = Path(tmpdir)
         # Initialize git repo
         import subprocess
@@ -65,7 +65,7 @@ class TestStateEndpoint:
         assert data["active_task"] is not None
         assert data["active_task"]["title"] == "Interactive Session"
         assert data["active_task"]["status"] == "active"
-        assert data["active_task"]["max_hops"] == 6
+        assert data["active_task"]["max_hops"] == 0  # Default is now 0 (unlimited)
 
         # Check agents
         agents = data["agents"]
@@ -337,6 +337,238 @@ class TestPhase5Endpoints:
         payload = ok_resp.json()
         assert Path(payload["repo"]).resolve() == new_repo.resolve()
         assert payload["active_task"] is not None
+
+
+class TestPhaseBApprovalEndpoints:
+    """Tests for Phase B approval endpoints."""
+
+    def test_list_approvals_empty_initially(self, client):
+        """Test that approvals list is empty initially."""
+        response = client.get("/api/approvals")
+        assert response.status_code == 200
+        data = response.json()
+        assert "approvals" in data
+        assert data["approvals"] == []
+
+    def test_approve_nonexistent_returns_404(self, client):
+        """Test that approving a non-existent approval returns 404."""
+        response = client.post("/api/approvals/nonexistent-id/approve")
+        assert response.status_code == 404
+
+    def test_reject_nonexistent_returns_404(self, client):
+        """Test that rejecting a non-existent approval returns 404."""
+        response = client.post("/api/approvals/nonexistent-id/reject")
+        assert response.status_code == 404
+
+
+class TestPhaseBWorktreeEndpoints:
+    """Tests for Phase B worktree management endpoints."""
+
+    def test_discard_worktree_readonly_agent_returns_400(self, client):
+        """Test that discarding worktree for readonly agent returns 400."""
+        response = client.post("/api/worktree/coder/discard")
+        assert response.status_code == 400
+        data = response.json()
+        assert "worktree" in data["detail"].lower()
+
+    def test_check_merge_readonly_agent_returns_400(self, client):
+        """Test that checking merge for readonly agent returns 400."""
+        response = client.get("/api/worktree/coder/check-merge")
+        assert response.status_code == 400
+        data = response.json()
+        assert "worktree" in data["detail"].lower()
+
+    def test_resolve_conflicts_readonly_agent_returns_400(self, client):
+        """Test that resolving conflicts for readonly agent returns 400."""
+        response = client.post("/api/worktree/coder/resolve-conflicts")
+        assert response.status_code == 400
+        data = response.json()
+        assert "worktree" in data["detail"].lower()
+
+
+class TestPhaseBModelDiscoveryEndpoint:
+    """Tests for Phase B model discovery endpoint."""
+
+    def test_discover_models_returns_catalog(self, client):
+        """Test that model discovery returns a merged catalog."""
+        response = client.get("/api/models/discover")
+        assert response.status_code == 200
+        data = response.json()
+        assert "models" in data
+        # Should have at least the static catalog agents
+        assert "antigravity" in data["models"]
+        assert "opencode" in data["models"]
+        assert "copilot" in data["models"]
+        assert "claude" in data["models"]
+
+        # Each agent should have a list of models with id, label, source
+        for agent_id, models in data["models"].items():
+            assert isinstance(models, list)
+            for model in models:
+                assert "id" in model
+                assert "label" in model
+                assert "source" in model
+
+
+class TestTaskAnalyticsAndExport:
+    """Tests for analytics and export endpoints on fresh tasks."""
+
+    def test_analytics_on_fresh_task_returns_empty_data(self, client):
+        """GET /api/tasks/{task_id}/analytics returns valid response for task with 0 messages."""
+        # Create a fresh task
+        create_resp = client.post("/api/tasks", json={"title": "Fresh Analytics Task"})
+        assert create_resp.status_code == 200
+        task_id = create_resp.json()["task"]["id"]
+
+        # Get analytics for the fresh task
+        resp = client.get(f"/api/tasks/{task_id}/analytics")
+        assert resp.status_code == 200
+        data = resp.json()
+
+        # Verify structure with empty data
+        assert "handoffs" in data
+        assert "timeline" in data
+        assert "agent_stats" in data
+        assert "totals" in data
+
+        assert data["handoffs"] == []
+        assert data["timeline"] == []
+        assert data["agent_stats"] == {}
+
+        totals = data["totals"]
+        assert totals["total_messages"] == 0
+        assert totals["total_hops"] == 0
+        assert totals["total_tokens"] == 0
+        assert totals["total_duration_s"] == 0.0
+
+    def test_export_on_fresh_task_returns_markdown(self, client):
+        """GET /api/tasks/{task_id}/export returns valid markdown for task with 0 messages."""
+        # Create a fresh task
+        create_resp = client.post("/api/tasks", json={"title": "Fresh Export Task"})
+        assert create_resp.status_code == 200
+        task_id = create_resp.json()["task"]["id"]
+
+        # Export the fresh task
+        resp = client.get(f"/api/tasks/{task_id}/export")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/markdown")
+        assert f'harness-session-{task_id}.md' in resp.headers["content-disposition"]
+
+        content = resp.text
+        assert "# HarnessMesh Session Export" in content
+        assert "**Task:** Fresh Export Task" in content
+        assert "**Status:** active" in content
+        assert "## Message Transcript" in content
+        # Should have empty transcript (no messages)
+
+    def test_analytics_returns_404_for_nonexistent_task(self, client):
+        """Analytics returns 404 for unknown task."""
+        resp = client.get("/api/tasks/nonexistent-id/analytics")
+        assert resp.status_code == 404
+
+    def test_export_returns_404_for_nonexistent_task(self, client):
+        """Export returns 404 for unknown task."""
+        resp = client.get("/api/tasks/nonexistent-id/export")
+        assert resp.status_code == 404
+
+
+class TestTaskMaxHopsEndpoint:
+    """Tests for POST /api/tasks/{task_id}/max-hops endpoint."""
+
+    def test_update_max_hops_on_active_task(self, client):
+        """Update max_hops on the active task."""
+        # Get current active task
+        state_resp = client.get("/api/state")
+        task_id = state_resp.json()["active_task"]["id"]
+        assert state_resp.json()["active_task"]["max_hops"] == 0
+
+        # Update max_hops to 10
+        resp = client.post(f"/api/tasks/{task_id}/max-hops", json={"max_hops": 10})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["task_id"] == task_id
+        assert data["max_hops"] == 10
+        assert data["hop_count"] == 0
+
+        # Verify state reflects the change
+        state_resp2 = client.get("/api/state")
+        assert state_resp2.json()["active_task"]["max_hops"] == 10
+
+    def test_update_max_hops_to_zero_unlimited(self, client):
+        """Setting max_hops to 0 means unlimited."""
+        state_resp = client.get("/api/state")
+        task_id = state_resp.json()["active_task"]["id"]
+
+        # Set to 5 first
+        client.post(f"/api/tasks/{task_id}/max-hops", json={"max_hops": 5})
+        # Then set back to 0 (unlimited)
+        resp = client.post(f"/api/tasks/{task_id}/max-hops", json={"max_hops": 0})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["max_hops"] == 0
+
+        state_resp2 = client.get("/api/state")
+        assert state_resp2.json()["active_task"]["max_hops"] == 0
+
+    def test_update_max_hops_on_non_active_task(self, client):
+        """Update max_hops on a non-active task."""
+        # Get the original active task ID
+        state_resp = client.get("/api/state")
+        original_task_id = state_resp.json()["active_task"]["id"]
+
+        # Create a new task (becomes active)
+        create_resp = client.post("/api/tasks", json={"title": "New Task"})
+        assert create_resp.status_code == 200
+        new_task_id = create_resp.json()["task"]["id"]
+        assert new_task_id != original_task_id
+
+        # Switch back to original task
+        select_resp = client.post(f"/api/tasks/{original_task_id}/select")
+        assert select_resp.status_code == 200
+        assert select_resp.json()["task"]["id"] == original_task_id
+
+        # Now update max_hops on the non-active task (new_task_id)
+        resp = client.post(f"/api/tasks/{new_task_id}/max-hops", json={"max_hops": 7})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["task_id"] == new_task_id
+        assert data["max_hops"] == 7
+
+        # Verify original active task unchanged
+        state_resp2 = client.get("/api/state")
+        assert state_resp2.json()["active_task"]["id"] == original_task_id
+        assert state_resp2.json()["active_task"]["max_hops"] == 0
+
+    def test_update_max_hops_returns_404_for_nonexistent_task(self, client):
+        """Update max_hops returns 404 for unknown task."""
+        resp = client.post("/api/tasks/nonexistent-id/max-hops", json={"max_hops": 5})
+        assert resp.status_code == 404
+
+    def test_update_max_hops_rejects_negative_value(self, client):
+        """Update max_hops rejects negative values."""
+        state_resp = client.get("/api/state")
+        task_id = state_resp.json()["active_task"]["id"]
+
+        resp = client.post(f"/api/tasks/{task_id}/max-hops", json={"max_hops": -1})
+        assert resp.status_code == 422  # Validation error
+
+    def test_update_max_hops_broadcasts_websocket_update(self, client):
+        """Update max_hops broadcasts state update via WebSocket."""
+        state_resp = client.get("/api/state")
+        task_id = state_resp.json()["active_task"]["id"]
+
+        with client.websocket_connect("/ws/events") as ws:
+            # Consume initial state
+            ws.receive_json()
+
+            # Update max_hops
+            resp = client.post(f"/api/tasks/{task_id}/max-hops", json={"max_hops": 15})
+            assert resp.status_code == 200
+
+            # Receive broadcast state update
+            event = ws.receive_json()
+            assert event["type"] == "state"
+            assert event["payload"]["active_task"]["max_hops"] == 15
 
 
 if __name__ == "__main__":

@@ -1,13 +1,14 @@
 """Guardrail engine for HarnessMesh.
 
 Implements safety checks including hop limits, ping-pong detection,
-empty message filtering, and permission validation.
+empty message filtering, permission validation, and progress signature.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any
 
 from harness_mesh.core.models import (
@@ -17,6 +18,15 @@ from harness_mesh.core.models import (
     PermissionProfile,
     TaskCard,
 )
+
+
+@dataclass
+class ProgressCheckResult:
+    """Result of a progress signature check."""
+    has_progress: bool
+    reason: str
+    guidance: str | None = None  # "consolidate" | None
+    progress_indicators: dict[str, Any] | None = None
 
 
 class GuardrailEngine:
@@ -33,15 +43,21 @@ class GuardrailEngine:
         self,
         default_max_hops: int = 6,
         ping_pong_threshold: int = 3,
+        progress_window: int = 3,  # Number of consecutive turns without progress before guidance
     ) -> None:
         self.default_max_hops = default_max_hops
         self.ping_pong_threshold = ping_pong_threshold
+        self.progress_window = progress_window
         self._pleasantry_regex = re.compile(
             "|".join(self.PLEASANTRY_PATTERNS), re.IGNORECASE
         )
+        # Track consecutive turns without progress per agent
+        self._no_progress_count: dict[str, int] = {}
 
     def check_hop_limit(self, task: TaskCard, agent_config: AgentConfig) -> GuardrailResult:
-        """Check if task has exceeded maximum hops."""
+        """Check if task has exceeded maximum hops (0 = unlimited)."""
+        if task.max_hops <= 0:
+            return GuardrailResult(allowed=True, reason="Unlimited hops")
         max_hops = (
             task.max_hops
             if task.max_hops > self.default_max_hops
@@ -141,6 +157,119 @@ class GuardrailEngine:
             )
 
         return GuardrailResult(allowed=True, reason="Permission granted")
+
+    def check_progress(
+        self,
+        messages: list[Message],
+        agent_id: str,
+        changed_files_count: int = 0,
+        plan_progress_count: int = 0,
+    ) -> ProgressCheckResult:
+        """Check for actual progress in the conversation instead of just sender alternation.
+        
+        Inspects:
+        - File changes (from tool calls in metadata)
+        - Plan step changes (from task metadata)
+        - Novel token ratio (new content vs repetition)
+        
+        If real progress exists, allow continuation.
+        If N consecutive turns lack progress, return a non-blocking 'consolidate' guidance signal.
+        
+        Args:
+            messages: All messages in the task
+            agent_id: The agent being checked
+            changed_files_count: Number of files changed in this turn (from tool calls)
+            plan_progress_count: Number of plan steps advanced in this turn
+            
+        Returns:
+            ProgressCheckResult with has_progress, reason, and optional guidance
+        """
+        progress_indicators = {
+            "file_changes": changed_files_count,
+            "plan_steps_advanced": plan_progress_count,
+            "novel_token_ratio": 0.0,
+        }
+        
+        # Check for explicit progress indicators first (file changes, plan steps)
+        # These are strong signals of progress regardless of message history
+        if changed_files_count > 0 or plan_progress_count > 0:
+            self._no_progress_count[agent_id] = 0
+            return ProgressCheckResult(
+                has_progress=True,
+                reason=f"Progress detected: {changed_files_count} file changes, {plan_progress_count} plan steps advanced",
+                progress_indicators=progress_indicators,
+            )
+        
+        # Get recent messages from this agent
+        agent_messages = [m for m in messages if m.sender == agent_id]
+        
+        if not agent_messages:
+            # No prior messages from this agent, can't assess progress yet
+            self._no_progress_count[agent_id] = 0
+            return ProgressCheckResult(
+                has_progress=True,  # Allow first message
+                reason="First message from agent, no prior baseline",
+                progress_indicators=progress_indicators,
+            )
+        
+        # First message from this agent - treat as progress (no baseline to compare)
+        if len(agent_messages) == 1:
+            self._no_progress_count[agent_id] = 0
+            return ProgressCheckResult(
+                has_progress=True,
+                reason="First message from agent in conversation",
+                progress_indicators=progress_indicators,
+            )
+        
+        # Calculate novel token ratio: compare last message to previous ones
+        last_msg = agent_messages[-1]
+        last_content = last_msg.content.strip()
+        
+        if len(agent_messages) >= 2:
+            prev_content = agent_messages[-2].content.strip()
+            if last_content and prev_content:
+                # Only compute novelty for substantial messages (>10 words)
+                last_words = last_content.lower().split()
+                prev_words = set(prev_content.lower().split())
+                if len(last_words) >= 10:
+                    last_word_set = set(last_words)
+                    novel_words = last_word_set - prev_words
+                    progress_indicators["novel_token_ratio"] = len(novel_words) / len(last_word_set)
+                else:
+                    progress_indicators["novel_token_ratio"] = 0.0
+        
+        # Determine if there's real progress
+        # Novel token ratio only counts if message is substantial and >50% novel
+        novel_ratio = progress_indicators["novel_token_ratio"]
+        has_real_progress = (
+            novel_ratio > 0.5  # At least 50% novel content for substantial messages
+        )
+        
+        if has_real_progress:
+            self._no_progress_count[agent_id] = 0
+            return ProgressCheckResult(
+                has_progress=True,
+                reason=f"Progress detected: {changed_files_count} file changes, {plan_progress_count} plan steps, {progress_indicators['novel_token_ratio']:.1%} novel content",
+                progress_indicators=progress_indicators,
+            )
+        
+        # No real progress detected
+        self._no_progress_count[agent_id] = self._no_progress_count.get(agent_id, 0) + 1
+        no_progress_turns = self._no_progress_count[agent_id]
+        
+        if no_progress_turns >= self.progress_window:
+            return ProgressCheckResult(
+                has_progress=False,
+                reason=f"No substantive progress in {no_progress_turns} consecutive turns (file_changes={changed_files_count}, plan_steps={plan_progress_count}, novel_ratio={progress_indicators['novel_token_ratio']:.1%})",
+                guidance="consolidate",
+                progress_indicators=progress_indicators,
+            )
+        
+        return ProgressCheckResult(
+            has_progress=False,
+            reason=f"Turn {no_progress_turns}/{self.progress_window} without clear progress",
+            progress_indicators=progress_indicators,
+        )
 
     def evaluate_all(
         self,

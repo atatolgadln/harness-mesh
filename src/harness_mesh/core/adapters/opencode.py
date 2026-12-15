@@ -9,9 +9,39 @@ import shutil
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 from harness_mesh.core.adapters.base import BaseAgentAdapter
 from harness_mesh.core.models import AgentConfig, AgentEvent, EventType, PermissionProfile
+
+
+def _stringify_and_cap(value: Any, max_chars: int) -> str:
+    """Convert tool input/output values to a string and cap length cleanly."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, indent=2)
+        except TypeError:
+            text = str(value)
+    if len(text) > max_chars:
+        return text[:max_chars] + "\n... [truncated]"
+    return text
+
+
+INTERACTIVE_QUESTION_TOOLS: frozenset[str] = frozenset({"question", "ask_question"})
+
+
+def _extract_interactive_questions(tool_name: str, tool_input: Any) -> list[dict[str, Any]]:
+    """Return the structured question list when the tool is an interactive question prompt."""
+    if str(tool_name or "").lower() not in INTERACTIVE_QUESTION_TOOLS:
+        return []
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    if not isinstance(questions, list):
+        return []
+    return [q for q in questions if isinstance(q, dict)]
 
 
 def _find_opencode_binary() -> str:
@@ -39,6 +69,23 @@ class OpenCodeAdapter(BaseAgentAdapter):
         super().__init__(config)
         self._workdir: Path | None = None
 
+    def build_command(self, prompt: str, session_id: str | None = None) -> list[str]:
+        """Build the CLI command for the given prompt and permission profile.
+        
+        This method is deterministic and unit-testable.
+        """
+        opencode_bin = _find_opencode_binary()
+        command = [opencode_bin, "run", "--format", "json", "--thinking"]
+        
+        profile = self.config.permission_profile
+        if profile == PermissionProfile.READ_ONLY:
+            command.extend(["--agent", "plan"])
+        elif profile in (PermissionProfile.WORKTREE_WRITE, PermissionProfile.ASK_APPROVAL, PermissionProfile.TURBO):
+            command.extend(["--agent", "build", "--auto"])
+        
+        command.extend(["-m", self.config.model, prompt])
+        return command
+
     async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
         self._workdir = Path(workdir).resolve()
         self._running = True
@@ -49,11 +96,7 @@ class OpenCodeAdapter(BaseAgentAdapter):
         if not self._running or self._workdir is None:
             raise RuntimeError(f"Agent {self.config.id} not started")
 
-        opencode_bin = _find_opencode_binary()
-        command = [opencode_bin, "run", "--format", "json", "--thinking"]
-        if self.config.permission_profile == PermissionProfile.TURBO:
-            command.append("--auto")
-        command.extend(["-m", self.config.model, prompt])
+        command = self.build_command(prompt, session_id)
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -61,6 +104,7 @@ class OpenCodeAdapter(BaseAgentAdapter):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                limit=10 * 1024 * 1024,
             )
         except FileNotFoundError as exc:
             raise RuntimeError(
@@ -133,16 +177,72 @@ class OpenCodeAdapter(BaseAgentAdapter):
                         or tool_state.get("title")
                         or ""
                     )
+                    raw_output = (
+                        tool_state.get("output")
+                        if tool_state.get("output") not in (None, "")
+                        else tool_state.get("error")
+                    )
+                    output_str = _stringify_and_cap(raw_output, 6000)
+                    meta = tool_state.get("metadata") if isinstance(tool_state.get("metadata"), dict) else {}
+                    exit_code_raw = meta.get("exit") if "exit" in meta else meta.get("exitCode")
+                    exit_code = (
+                        exit_code_raw
+                        if isinstance(exit_code_raw, int) and not isinstance(exit_code_raw, bool)
+                        else None
+                    )
+                    status_str = str(tool_state.get("status", ""))
+                    questions = _extract_interactive_questions(tool_name, tool_input)
+                    is_error = (
+                        status_str.lower() in ("error", "failed")
+                        or bool(tool_state.get("error"))
+                        or (isinstance(exit_code, int) and exit_code != 0)
+                    )
+                    # Interactive question prompts should render as a question card, never a red error
+                    if questions:
+                        is_error = False
+                        raw_output = (
+                            tool_state.get("output")
+                            if tool_state.get("output") not in (None, "")
+                            else ""
+                        )
+                        output_str = _stringify_and_cap(raw_output, 6000)
+                    call_id = str(part.get("callID") or part.get("id") or "")
+                    duration: float | None = None
+                    time_info = tool_state.get("time") if isinstance(tool_state.get("time"), dict) else {}
+                    if isinstance(time_info.get("start"), (int, float)) and isinstance(
+                        time_info.get("end"), (int, float)
+                    ):
+                        duration = (time_info["end"] - time_info["start"]) / 1000.0
+
+                    raw_input: Any = (
+                        tool_input.get("command")
+                        or tool_input.get("filePath")
+                        or tool_input.get("path")
+                        or (tool_input if tool_input else None)
+                    )
+                    input_str = _stringify_and_cap(raw_input, 1500)
+
+                    payload: dict[str, Any] = {
+                        "call_id": call_id,
+                        "tool": tool_name,
+                        "state": status_str,
+                        "detail": str(detail),
+                        "input": input_str,
+                        "output": output_str,
+                        "exit_code": exit_code,
+                        "is_error": is_error,
+                        "duration": duration,
+                    }
+                    if questions:
+                        payload["interactive_question"] = True
+                        payload["questions"] = questions
+
                     yield AgentEvent(
                         type=EventType.TOOL_CALL,
                         agent_id=self.config.id,
                         task_id="",
                         session_id=self._session_id,
-                        payload={
-                            "tool": tool_name,
-                            "state": str(tool_state.get("status", "")),
-                            "detail": str(detail),
-                        },
+                        payload=payload,
                     )
                 elif ev_type == "text":
                     text = part.get("text") or data.get("text") or ""

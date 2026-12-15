@@ -1,14 +1,59 @@
 {
   "name": "harness-mesh-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "HarnessMesh Desktop App - Multi-agent coding orchestration",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "start:demo": "electron . -- --demo"
+    "start:demo": "electron . -- --demo",
+    "dist:win": "electron-builder --win --x64",
+    "pack:win": "electron-builder --dir --win --x64"
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "dev.harnessmesh.desktop",
+    "productName": "HarnessMesh",
+    "copyright": "Copyright © 2026 HarnessMesh",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "HarnessMesh"
+    }
   },
   "keywords": [
     "harness-mesh",
@@ -16,6 +61,6 @@
     "coding",
     "orchestration"
   ],
-  "author": "",
+  "author": "HarnessMesh Team",
   "license": "MIT"
 }

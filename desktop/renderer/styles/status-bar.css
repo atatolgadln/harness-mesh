@@ -1,0 +1,181 @@
+/* ==========================================
+   BOTTOM STATUS BAR
+   ========================================== */
+
+:root {
+  --statusbar-height: 26px;
+  --content-offset-top: var(--titlebar-height);
+}
+
+.status-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--statusbar-height, 26px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  background: var(--nav-pane);
+  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.06));
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-secondary, #c8c8c8);
+  z-index: 950;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-small, 4px);
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  flex-shrink: 0;
+}
+button.sb-group { cursor: pointer; }
+button.sb-group:hover { background: var(--card-hover, rgba(255,255,255,0.06)); }
+button.sb-group:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent, #60cdff); }
+
+.sb-label {
+  color: var(--fg-tertiary, #9a9a9a);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.sb-value {
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+  color: var(--fg-primary, #fff);
+  font-size: 11px;
+}
+
+.sb-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--border-subtle, rgba(255,255,255,0.08));
+  flex-shrink: 0;
+}
+
+.sb-spacer { flex: 1 1 auto; }
+
+/* ---- Cost ---- */
+.sb-group-cost .sb-value { color: var(--success, #4ec9b0); }
+
+/* ---- Hops with threshold color ---- */
+.sb-group-hops[data-level="ok"] .sb-value { color: var(--fg-primary, #fff); }
+.sb-group-hops[data-level="caution"] .sb-value { color: var(--accent, #60cdff); }
+.sb-group-hops[data-level="warn"] .sb-value { color: var(--warning, #dcdcaa); }
+.sb-group-hops[data-level="danger"] .sb-value { color: var(--error, #f14c4c); }
+
+.sb-hop-meter {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--card-rest, rgba(255,255,255,0.08));
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.sb-hop-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: var(--accent, #60cdff);
+  transition: width var(--duration-normal, 167ms) var(--easing-standard, ease),
+              background var(--duration-normal, 167ms) var(--easing-standard, ease);
+}
+.sb-hop-fill[data-level="caution"] { background: var(--accent, #60cdff); }
+.sb-hop-fill[data-level="warn"] { background: var(--warning, #dcdcaa); }
+.sb-hop-fill[data-level="danger"] { background: var(--error, #f14c4c); }
+
+/* ---- WebSocket status ---- */
+.sb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-disabled, #6a6a6a);
+  flex-shrink: 0;
+  transition: background var(--duration-fast, 100ms);
+}
+.sb-dot[data-ws-state="open"],
+.sb-dot[data-ws-state="connected"] {
+  background: var(--success, #4ec9b0);
+  box-shadow: 0 0 6px rgba(78,201,176,0.6);
+}
+.sb-dot[data-ws-state="connecting"],
+.sb-dot[data-ws-state="reconnecting"] {
+  background: var(--warning, #dcdcaa);
+  animation: sbPulse 1.3s ease-in-out infinite;
+}
+.sb-dot[data-ws-state="closed"],
+.sb-dot[data-ws-state="disconnected"],
+.sb-dot[data-ws-state="error"] {
+  background: var(--error, #f14c4c);
+}
+@keyframes sbPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.sb-group-ws[data-ws-state="open"] .sb-value,
+.sb-group-ws[data-ws-state="connected"] .sb-value { color: var(--success, #4ec9b0); }
+.sb-group-ws[data-ws-state="connecting"] .sb-value,
+.sb-group-ws[data-ws-state="reconnecting"] .sb-value { color: var(--warning, #dcdcaa); }
+.sb-group-ws[data-ws-state="closed"] .sb-value,
+.sb-group-ws[data-ws-state="disconnected"] .sb-value,
+.sb-group-ws[data-ws-state="error"] .sb-value { color: var(--error, #f14c4c); }
+
+/* ---- Active agents summary ---- */
+.sb-group-agents[data-state="working"] .sb-value { color: var(--accent, #60cdff); }
+.sb-group-agents[data-state="waiting"] .sb-value { color: var(--warning, #dcdcaa); }
+
+/* ---- Model recommendation ---- */
+.sb-group-model .sb-value { color: var(--fg-secondary, #c8c8c8); max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Layout integration: leave room for the status bar ---- */
+/* NOTE: @import sheets are ordered BEFORE the importing sheet's own rules, so the
+   base `.app { height: 100vh }` in styles.css would win over a same-specificity
+   rule here. `styles.css` (at the end) carries the authoritative `.app` height
+   calc; this rule is kept in sync with higher specificity as a safety net. */
+html body .app {
+  height: calc(100vh - var(--titlebar-height, 36px) - var(--statusbar-height, 26px));
+  box-sizing: border-box;
+}
+html, body { height: 100%; }
+
+/* Mobile: the base responsive rule adds margin-top for the titlebar — account for status bar too */
+@media (max-width: 900px) {
+  .app {
+    height: calc(100vh - var(--statusbar-height, 26px) - var(--content-offset-top));
+  }
+  .diff-drawer {
+    bottom: var(--statusbar-height, 26px);
+    max-height: calc(60vh - var(--statusbar-height, 26px));
+  }
+  /* In the mobile flow layout, drop the desktop activity-bar padding, sidebar max-height */
+  .sidebar {
+    max-height: 40vh;
+    padding-left: calc(var(--activity-bar-width, 40px) + 8px);
+  }
+}
+
+/* Modals sit above the status bar */
+.modal-overlay { z-index: 3000; }
+
+/* Responsive: on narrow screens hide the model chip to keep the bar usable */
+@media (max-width: 720px) {
+  .sb-group-model, .sb-group-agents .sb-label, .sb-group-cost .sb-label, .sb-group-hops .sb-label { display: none; }
+  .sb-hop-meter { width: 24px; }
+}

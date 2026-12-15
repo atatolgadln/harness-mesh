@@ -71,7 +71,7 @@ class WorktreeManager:
         return f"{self.BRANCH_PREFIX}{agent_id}"
 
     async def _run_git(
-        self, args: list[str], cwd: Path | None = None, check: bool = True
+        self, args: list[str], cwd: Path | None = None, check: bool = True, stdin_data: bytes | None = None
     ) -> tuple[int, str, str]:
         """Run a git command securely (no shell=True)."""
         cmd = ["git", *args]
@@ -80,8 +80,9 @@ class WorktreeManager:
             cwd=str(cwd or self.repo_root),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.PIPE if stdin_data is not None else None,
         )
-        stdout, stderr = await proc.communicate()
+        stdout, stderr = await proc.communicate(stdin_data)
         stdout_str = stdout.decode("utf-8", errors="replace").strip()
         stderr_str = stderr.decode("utf-8", errors="replace").strip()
 
@@ -256,3 +257,434 @@ class WorktreeManager:
             PermissionProfile.ASK_APPROVAL,
             PermissionProfile.TURBO,
         )
+
+    async def discard_worktree(self, agent_id: str) -> str:
+        """Reset/discard uncommitted and committed changes on the agent's worktree branch back to the base branch HEAD (clean reset)."""
+        self._validate_agent_id(agent_id)
+        worktree_path = self._get_worktree_path(agent_id)
+        branch_name = self._get_branch_name(agent_id)
+
+        if not worktree_path.exists():
+            raise WorktreeError(f"Worktree not found for agent: {agent_id}")
+
+        # Get the base branch (main/master) from the main repo
+        _, base_branch_out, _ = await self._run_git(["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+        base_branch = base_branch_out.strip() or "main"
+
+        # Discard uncommitted changes in worktree
+        await self._run_git(["reset", "--hard", "HEAD"], cwd=worktree_path)
+
+        # Reset branch to base branch HEAD (discard committed changes on the branch)
+        await self._run_git(["reset", "--hard", base_branch], cwd=worktree_path)
+
+        # Clean untracked files
+        await self._run_git(["clean", "-fd"], cwd=worktree_path)
+
+        return f"Worktree for {agent_id} reset to {base_branch}"
+
+    async def check_merge_conflicts(self, agent_id: str) -> dict[str, Any]:
+        """Perform a safe non-destructive merge conflict check using git merge-tree --write-tree.
+        
+        Returns:
+            dict with keys: has_conflicts (bool), conflicting_files (list[str]), summary (str)
+        """
+        self._validate_agent_id(agent_id)
+        branch_name = self._get_branch_name(agent_id)
+
+        # Get the base branch
+        _, base_branch_out, _ = await self._run_git(["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+        base_branch = base_branch_out.strip() or "main"
+
+        # Use git merge-tree --write-tree for a non-destructive merge check
+        # This simulates a merge and reports conflicts without actually merging
+        returncode, stdout, stderr = await self._run_git(
+            ["merge-tree", "--write-tree", base_branch, branch_name],
+            check=False
+        )
+
+        if returncode == 0:
+            # No conflicts - merge would succeed cleanly
+            return {
+                "has_conflicts": False,
+                "conflicting_files": [],
+                "summary": f"No conflicts: {branch_name} can be merged cleanly into {base_branch}"
+            }
+
+        # Check if the failure is due to conflicts
+        if "CONFLICT" in stdout or "CONFLICT" in stderr:
+            # Extract conflicting files from merge-tree output
+            conflicting_files = []
+            for line in stdout.splitlines():
+                if "CONFLICT" in line:
+                    # Parse conflict lines to extract filenames
+                    # Format typically: "CONFLICT (content): Merge conflict in <file>"
+                    parts = line.split("in ")
+                    if len(parts) > 1:
+                        filename = parts[1].strip()
+                        if filename and filename not in conflicting_files:
+                            conflicting_files.append(filename)
+            
+            # Also check stderr
+            for line in stderr.splitlines():
+                if "CONFLICT" in line:
+                    parts = line.split("in ")
+                    if len(parts) > 1:
+                        filename = parts[1].strip()
+                        if filename and filename not in conflicting_files:
+                            conflicting_files.append(filename)
+
+            summary = f"Merge conflicts detected between {branch_name} and {base_branch}"
+            if conflicting_files:
+                summary += f" in {len(conflicting_files)} file(s)"
+
+            return {
+                "has_conflicts": True,
+                "conflicting_files": conflicting_files,
+                "summary": summary
+            }
+
+        # Other error
+        return {
+            "has_conflicts": False,
+            "conflicting_files": [],
+            "summary": f"Unable to determine merge status: {stderr or stdout}"
+        }
+
+    async def create_checkpoint(self, agent_id: str, label: str = "auto") -> dict[str, Any]:
+        """Create a lightweight checkpoint commit and git tag for the agent's worktree.
+        
+        Creates a commit even if there are no changes (using --allow-empty).
+        Creates a tag at refs/harness-checkpoints/<agent_id>/<ts>-<shortsha>.
+        
+        Returns:
+            dict with keys: id, agent_id, sha, label, created_at
+        """
+        self._validate_agent_id(agent_id)
+        worktree_path = self._get_worktree_path(agent_id)
+
+        if not worktree_path.exists():
+            raise WorktreeError(f"Worktree not found for agent: {agent_id}")
+
+        # Stage all changes and commit (allow empty commits for checkpoint consistency)
+        await self._run_git(["add", "-A"], cwd=worktree_path)
+        commit_msg = f"[harness-checkpoint] {label}"
+        await self._run_git(["commit", "-m", commit_msg, "--no-verify", "--allow-empty"], cwd=worktree_path, check=False)
+
+        # Get the commit SHA
+        _, sha_out, _ = await self._run_git(["rev-parse", "HEAD"], cwd=worktree_path)
+        sha = sha_out.strip()
+        short_sha = sha[:8]
+
+        # Create timestamp for tag
+        from datetime import UTC, datetime
+        ts = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        tag_name = f"harness-checkpoints/{agent_id}/{ts}-{short_sha}"
+
+        # Create lightweight tag
+        await self._run_git(["tag", tag_name, sha], cwd=worktree_path, check=False)
+
+        return {
+            "id": f"{ts}-{short_sha}",
+            "agent_id": agent_id,
+            "sha": sha,
+            "label": label,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+
+    async def list_checkpoints(self, agent_id: str) -> list[dict[str, Any]]:
+        """List all checkpoints for an agent, newest first."""
+        self._validate_agent_id(agent_id)
+
+        # List tags matching our pattern - sort by name (which includes timestamp) for reliability
+        _, tags_out, _ = await self._run_git(
+            ["tag", "--list", f"harness-checkpoints/{agent_id}/*"],
+            check=False
+        )
+
+        checkpoints = []
+        for tag_line in tags_out.strip().splitlines():
+            tag = tag_line.strip()
+            if not tag:
+                continue
+            # Parse tag: harness-checkpoints/<agent_id>/<ts>-<shortsha>
+            parts = tag.split("/")
+            if len(parts) != 3:
+                continue
+            checkpoint_id = parts[2]  # <ts>-<shortsha>
+            short_sha = checkpoint_id.split("-")[-1] if "-" in checkpoint_id else ""
+
+            # Get commit info for this tag
+            _, sha_out, _ = await self._run_git(["rev-parse", tag], check=False)
+            sha = sha_out.strip()
+
+            _, date_out, _ = await self._run_git(
+                ["log", "-1", "--format=%cI", tag], check=False
+            )
+            created_at = date_out.strip() if date_out.strip() else ""
+
+            _, msg_out, _ = await self._run_git(
+                ["log", "-1", "--format=%s", tag], check=False
+            )
+            label = msg_out.strip().replace("[harness-checkpoint] ", "") if msg_out.strip() else "auto"
+
+            checkpoints.append({
+                "id": checkpoint_id,
+                "agent_id": agent_id,
+                "sha": sha,
+                "label": label,
+                "created_at": created_at,
+            })
+
+        # Sort by checkpoint_id (which includes timestamp) descending for newest first
+        checkpoints.sort(key=lambda cp: cp["id"], reverse=True)
+        return checkpoints
+
+    async def rewind_checkpoint(self, agent_id: str, checkpoint_id: str) -> dict[str, Any]:
+        """Rewind the agent's worktree to a specific checkpoint.
+        
+        Runs git reset --hard <sha> + git clean -fd inside the agent's worktree.
+        
+        Returns:
+            dict with keys: status, agent_id, checkpoint_id, sha
+        """
+        self._validate_agent_id(agent_id)
+        worktree_path = self._get_worktree_path(agent_id)
+
+        if not worktree_path.exists():
+            raise WorktreeError(f"Worktree not found for agent: {agent_id}")
+
+        # Find the tag for this checkpoint
+        tag_name = f"harness-checkpoints/{agent_id}/{checkpoint_id}"
+        _, tag_exists, _ = await self._run_git(["rev-parse", "--verify", tag_name], check=False)
+        if not tag_exists.strip():
+            raise WorktreeError(f"Checkpoint {checkpoint_id} not found for agent {agent_id}")
+
+        # Get the SHA for this tag
+        _, sha_out, _ = await self._run_git(["rev-parse", tag_name], check=False)
+        sha = sha_out.strip()
+
+        # Hard reset to the checkpoint
+        await self._run_git(["reset", "--hard", sha], cwd=worktree_path)
+
+        # Clean untracked files
+        await self._run_git(["clean", "-fd"], cwd=worktree_path)
+
+        return {
+            "status": "rewound",
+            "agent_id": agent_id,
+            "checkpoint_id": checkpoint_id,
+            "sha": sha,
+        }
+
+    def _validate_file_path(self, agent_id: str, file_path: str) -> Path:
+        """Validate a relative file path against path traversal and return absolute path within worktree."""
+        self._validate_agent_id(agent_id)
+        
+        # Reject path traversal attempts
+        if ".." in file_path or file_path.startswith("/") or file_path.startswith("\\"):
+            raise WorktreeValidationError(f"Invalid file path '{file_path}': path traversal attempt")
+        
+        # Normalize path
+        file_path = file_path.replace("\\", "/")
+        
+        worktree_path = self._get_worktree_path(agent_id)
+        if not worktree_path.exists():
+            raise WorktreeError(f"Worktree not found for agent: {agent_id}")
+        
+        # Resolve the full path and ensure it's within the worktree
+        full_path = (worktree_path / file_path).resolve()
+        try:
+            full_path.relative_to(worktree_path.resolve())
+        except ValueError:
+            raise WorktreeValidationError(f"Invalid file path '{file_path}': escapes worktree")
+        
+        return full_path
+
+    async def merge_files(self, agent_id: str, files: list[str]) -> dict[str, Any]:
+        """Merge specific files from agent's worktree branch into the base branch.
+        
+        Uses git checkout <branch> -- <files> to selectively merge files.
+        
+        Args:
+            agent_id: The agent ID whose worktree to merge from.
+            files: List of relative file paths to merge.
+            
+        Returns:
+            Dict with status, merged_files, and any errors.
+        """
+        self._validate_agent_id(agent_id)
+        branch_name = self._get_branch_name(agent_id)
+        
+        # Get the base branch
+        _, base_branch_out, _ = await self._run_git(["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+        base_branch = base_branch_out.strip() or "main"
+        
+        # Switch to target branch in main repo
+        await self._run_git(["checkout", base_branch])
+        
+        merged_files = []
+        errors = []
+        
+        for file_path in files:
+            try:
+                # Validate file path
+                self._validate_file_path(agent_id, file_path)
+                
+                # Use git checkout to merge specific file from agent's branch
+                _, stdout, stderr = await self._run_git(
+                    ["checkout", branch_name, "--", file_path],
+                    check=False
+                )
+                
+                if "error" in stderr.lower() or "did not match" in stderr.lower():
+                    errors.append(f"{file_path}: {stderr.strip()}")
+                else:
+                    merged_files.append(file_path)
+                    
+            except WorktreeValidationError as e:
+                errors.append(f"{file_path}: {str(e)}")
+            except WorktreeError as e:
+                errors.append(f"{file_path}: {str(e)}")
+        
+        return {
+            "status": "completed" if not errors else "partial",
+            "agent_id": agent_id,
+            "merged_files": merged_files,
+            "errors": errors,
+        }
+
+    async def revert_files(self, agent_id: str, files: list[str]) -> dict[str, Any]:
+        """Revert specific files in agent's worktree to base branch state (discard changes).
+        
+        Uses git checkout HEAD -- <files> to discard uncommitted changes.
+        
+        Args:
+            agent_id: The agent ID whose worktree to revert in.
+            files: List of relative file paths to revert.
+            
+        Returns:
+            Dict with status, reverted_files, and any errors.
+        """
+        self._validate_agent_id(agent_id)
+        worktree_path = self._get_worktree_path(agent_id)
+        
+        if not worktree_path.exists():
+            raise WorktreeError(f"Worktree not found for agent: {agent_id}")
+        
+        reverted_files = []
+        errors = []
+        
+        for file_path in files:
+            try:
+                # Validate file path
+                self._validate_file_path(agent_id, file_path)
+                
+                # Use git checkout HEAD to discard changes to specific file
+                _, stdout, stderr = await self._run_git(
+                    ["checkout", "HEAD", "--", file_path],
+                    cwd=worktree_path,
+                    check=False
+                )
+                
+                if "error" in stderr.lower() or "did not match" in stderr.lower():
+                    errors.append(f"{file_path}: {stderr.strip()}")
+                else:
+                    reverted_files.append(file_path)
+                    
+            except WorktreeValidationError as e:
+                errors.append(f"{file_path}: {str(e)}")
+            except WorktreeError as e:
+                errors.append(f"{file_path}: {str(e)}")
+        
+        return {
+            "status": "completed" if not errors else "partial",
+            "agent_id": agent_id,
+            "reverted_files": reverted_files,
+            "errors": errors,
+        }
+
+    async def apply_hunk_patch(self, agent_id: str, patch: str, action: str) -> dict[str, Any]:
+        """Apply or revert a unified diff hunk patch to/from agent's worktree.
+        
+        Uses git apply / git apply -R with --check for safe validation.
+        
+        Args:
+            agent_id: The agent ID whose worktree to apply patch to.
+            patch: Unified diff format patch string.
+            action: Either 'merge' (apply) or 'revert' (reverse apply).
+            
+        Returns:
+            Dict with status, applied (bool), and any error message.
+        """
+        if action not in ("merge", "revert"):
+            raise WorktreeValidationError(f"Invalid action '{action}': must be 'merge' or 'revert'")
+        
+        self._validate_agent_id(agent_id)
+        worktree_path = self._get_worktree_path(agent_id)
+        
+        if not worktree_path.exists():
+            raise WorktreeError(f"Worktree not found for agent: {agent_id}")
+        
+        # Validate patch format - must be a valid unified diff
+        if not patch.strip():
+            raise WorktreeValidationError("Empty patch provided")
+        
+        if not patch.startswith("--- ") and not patch.startswith("+++ "):
+            # Check for diff header
+            lines = patch.splitlines()
+            has_diff_header = any(line.startswith("diff --git") for line in lines)
+            if not has_diff_header:
+                raise WorktreeValidationError("Invalid patch format: missing diff header")
+        
+        # Build git apply command
+        apply_args = ["apply"]
+        if action == "revert":
+            apply_args.append("-R")  # Reverse apply
+        apply_args.extend(["--check", "-"])  # --check validates without applying, - reads from stdin
+        
+        # First, validate the patch with --check
+        returncode, stdout, stderr = await self._run_git(
+            apply_args,
+            cwd=worktree_path,
+            check=False,
+            stdin_data=patch.encode("utf-8")
+        )
+        
+        if returncode != 0:
+            return {
+                "status": "error",
+                "agent_id": agent_id,
+                "action": action,
+                "applied": False,
+                "error": f"Patch validation failed: {stderr.strip()}",
+            }
+        
+        # Patch is valid, now apply it for real
+        apply_args_real = ["apply"]
+        if action == "revert":
+            apply_args_real.append("-R")
+        apply_args_real.append("-")  # Read from stdin
+        
+        returncode, stdout, stderr = await self._run_git(
+            apply_args_real,
+            cwd=worktree_path,
+            check=False,
+            stdin_data=patch.encode("utf-8")
+        )
+        
+        if returncode != 0:
+            return {
+                "status": "error",
+                "agent_id": agent_id,
+                "action": action,
+                "applied": False,
+                "error": f"Patch apply failed: {stderr.strip()}",
+            }
+        
+        return {
+            "status": "success",
+            "agent_id": agent_id,
+            "action": action,
+            "applied": True,
+            "message": f"Patch {action}ed successfully",
+        }

@@ -43,6 +43,8 @@ dev = [
 [project.scripts]
 harness-mesh = "harness_mesh.tui.app:main"
 harness-mesh-server = "harness_mesh.server.api:main"
+harness-ctl = "harness_mesh.cli_ctl:main"
+harness-headless = "harness_mesh.headless:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/harness_mesh"]

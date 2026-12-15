@@ -208,6 +208,55 @@ class Database:
         await self._connection.commit()
         return cursor.rowcount
 
+    async def delete_task(self, task_id: str) -> bool:
+        """Delete a task and all of its messages.
+
+        Returns:
+            True if the task existed and was deleted, False otherwise.
+        """
+        if not self._connection:
+            raise RuntimeError("Database not initialized. Call init() first.")
+
+        cursor = await self._connection.execute(
+            "SELECT 1 FROM tasks WHERE id = ?", (task_id,)
+        )
+        if await cursor.fetchone() is None:
+            return False
+
+        await self._connection.execute(
+            "DELETE FROM messages WHERE task_id = ?", (task_id,)
+        )
+        await self._connection.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        await self._connection.commit()
+        return True
+
+    async def update_task_max_hops(self, task_id: str, max_hops: int) -> TaskCard | None:
+        """Update a task's max_hops value.
+
+        Args:
+            task_id: The task to update.
+            max_hops: New max_hops value (>= 0, 0 means unlimited).
+
+        Returns:
+            Updated TaskCard if found, None otherwise.
+        """
+        if not self._connection:
+            raise RuntimeError("Database not initialized. Call init() first.")
+
+        if max_hops < 0:
+            raise ValueError("max_hops must be >= 0")
+
+        cursor = await self._connection.execute(
+            """
+            UPDATE tasks SET max_hops = ?, updated_at = ? WHERE id = ?
+            """,
+            (max_hops, datetime.now(UTC).isoformat(), task_id),
+        )
+        await self._connection.commit()
+        if cursor.rowcount == 0:
+            return None
+        return await self.get_task(task_id)
+
     # Message operations
     async def add_message(self, message: Message) -> Message:
         """Insert a new message."""
@@ -298,6 +347,73 @@ class Database:
         )
         rows = await cursor.fetchall()
         return [self._row_to_message(row) for row in reversed(rows)]
+
+    async def delete_messages_after(self, task_id: str, message_id: str) -> int:
+        """Delete all messages in task_id created strictly AFTER message_id.
+        
+        Uses rowid ordering (which matches creation order) to delete messages
+        with rowid > target message's rowid.
+        
+        Args:
+            task_id: The task containing the messages
+            message_id: The message ID to use as cutoff (messages AFTER this are deleted)
+            
+        Returns:
+            Number of messages deleted
+            
+        Raises:
+            ValueError: If message_id not found in task_id
+        """
+        if not self._connection:
+            raise RuntimeError("Database not initialized. Call init() first.")
+
+        # First, find the target message and its rowid
+        cursor = await self._connection.execute(
+            "SELECT rowid FROM messages WHERE id = ? AND task_id = ?",
+            (message_id, task_id),
+        )
+        row = await cursor.fetchone()
+        if not row:
+            raise ValueError(f"Message {message_id} not found in task {task_id}")
+
+        target_rowid = row["rowid"]
+
+        # Delete all messages with rowid > target_rowid in the same task
+        cursor = await self._connection.execute(
+            "DELETE FROM messages WHERE task_id = ? AND rowid > ?",
+            (task_id, target_rowid),
+        )
+        await self._connection.commit()
+        return cursor.rowcount
+
+    async def update_message(
+        self,
+        message_id: str,
+        content: str,
+        recipients: list[str] | None = None,
+    ) -> Message | None:
+        """Update a message's content (and optionally recipients) in-place."""
+        if not self._connection:
+            raise RuntimeError("Database not initialized. Call init() first.")
+
+        if recipients is not None:
+            await self._connection.execute(
+                "UPDATE messages SET content = ?, recipients = ? WHERE id = ?",
+                (content, json.dumps(recipients), message_id),
+            )
+        else:
+            await self._connection.execute(
+                "UPDATE messages SET content = ? WHERE id = ?",
+                (content, message_id),
+            )
+        await self._connection.commit()
+
+        cursor = await self._connection.execute(
+            "SELECT * FROM messages WHERE id = ?",
+            (message_id,),
+        )
+        row = await cursor.fetchone()
+        return self._row_to_message(row) if row else None
 
     # Session operations
     async def save_session(self, agent_id: str, session_id: str) -> None:

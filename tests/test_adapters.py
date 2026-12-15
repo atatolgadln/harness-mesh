@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -191,12 +192,15 @@ async def test_opencode_uses_configured_model_and_disables_stdin(
 
     events = await _events(adapter, "answer")
 
+    # READ_ONLY profile uses --agent plan
     assert list(calls[0][0]) == [
         "opencode",
         "run",
         "--format",
         "json",
         "--thinking",
+        "--agent",
+        "plan",
         "-m",
         "ollama/qwen3:8b",
         "answer",
@@ -214,7 +218,7 @@ async def test_opencode_uses_configured_model_and_disables_stdin(
             "claude",
             ["-p", "hello", "--output-format", "stream-json"],
         ),
-        (OpenCodeAdapter, "opencode", ["run", "-m", "qwen3:8b", "hello"]),
+        (OpenCodeAdapter, "opencode", ["run", "--format", "json", "--thinking", "--agent", "plan", "-m", "qwen3:8b", "hello"]),
     ],
 )
 async def test_cli_adapters_raise_actionable_error_when_binary_is_missing(
@@ -397,16 +401,18 @@ async def test_opencode_adapter_emits_usage_and_elapsed_ms(
 
     events = await _events(adapter, "test prompt")
 
-    # Verify command was constructed correctly
-    assert list(calls[0][0])[:6] == [
+    # Verify command was constructed correctly (READ_ONLY uses --agent plan)
+    assert list(calls[0][0])[:8] == [
         "opencode",
         "run",
         "--format",
         "json",
         "--thinking",
+        "--agent",
+        "plan",
         "-m",
     ]
-    assert calls[0][0][6] == "test-model"
+    assert calls[0][0][8] == "test-model"
 
     # Collect all events
     token_events = [e for e in events if e.type == EventType.TOKEN]
@@ -430,3 +436,158 @@ async def test_opencode_adapter_emits_usage_and_elapsed_ms(
     assert "elapsed_ms" in usage
     assert isinstance(usage["elapsed_ms"], int)
     assert usage["elapsed_ms"] >= 0
+
+
+async def test_antigravity_tool_call_payload_output_input_error_and_truncation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """AntigravityAdapter includes output, input, exit_code, is_error, and caps long payloads."""
+    long_out = "x" * 7000
+    long_in = "y" * 2000
+    lines = [
+        (
+            json.dumps(
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "step_index": 1,
+                        "step_type": "run_command",
+                        "state": "completed",
+                        "duration_seconds": 1.25,
+                        "tool_info": {
+                            "name": "run_command",
+                            "parameters": {"CommandLine": "pytest -q"},
+                        },
+                        "output": "10 passed",
+                        "exit_code": 0,
+                    },
+                }
+            )
+            + "\n"
+        ).encode("utf-8"),
+        (
+            json.dumps(
+                {
+                    "event": "step_update",
+                    "step_update": {
+                        "step_index": 2,
+                        "step_type": "run_command",
+                        "state": "failed",
+                        "tool_info": {
+                            "name": "run_command",
+                            "parameters": {"CommandLine": long_in},
+                        },
+                        "tool_result": {"stdout": long_out, "exitCode": 2},
+                    },
+                }
+            )
+            + "\n"
+        ).encode("utf-8"),
+    ]
+
+    async def create_process(*_args: Any, **_kwargs: Any) -> _Process:
+        return _Process(lines, returncode=0)
+
+    monkeypatch.setattr("harness_mesh.core.adapters.antigravity._find_agy_binary", lambda: "agy")
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+
+    adapter = AntigravityAdapter(_config())
+    await adapter.start(str(tmp_path))
+    events = await _events(adapter, "run checks")
+    tool_events = [e for e in events if e.type == EventType.TOOL_CALL]
+
+    assert len(tool_events) == 2
+
+    ok_payload = tool_events[0].payload
+    assert ok_payload["tool"] == "run_command"
+    assert ok_payload["input"] == "pytest -q"
+    assert ok_payload["output"] == "10 passed"
+    assert ok_payload["exit_code"] == 0
+    assert ok_payload["is_error"] is False
+    assert ok_payload["step_index"] == 1
+    assert ok_payload["duration"] == 1.25
+
+    err_payload = tool_events[1].payload
+    assert err_payload["exit_code"] == 2
+    assert err_payload["is_error"] is True
+    assert err_payload["input"].endswith("\n... [truncated]")
+    assert len(err_payload["input"]) == 1500 + len("\n... [truncated]")
+    assert err_payload["output"].endswith("\n... [truncated]")
+    assert len(err_payload["output"]) == 6000 + len("\n... [truncated]")
+
+
+async def test_opencode_tool_call_payload_output_input_error_and_truncation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """OpenCodeAdapter includes call_id, output, input, exit_code, is_error, duration, and truncation."""
+    long_out = "z" * 6500
+    lines = [
+        (
+            json.dumps(
+                {
+                    "type": "tool_use",
+                    "part": {
+                        "callID": "call-1",
+                        "tool": "bash",
+                        "state": {
+                            "status": "completed",
+                            "input": {"command": "pytest -q"},
+                            "output": "all green",
+                            "metadata": {"exit": 0},
+                            "time": {"start": 1000, "end": 2500},
+                        },
+                    },
+                }
+            )
+            + "\n"
+        ).encode("utf-8"),
+        (
+            json.dumps(
+                {
+                    "type": "tool",
+                    "part": {
+                        "id": "call-2",
+                        "name": "bash",
+                        "state": {
+                            "status": "error",
+                            "input": {"command": "false"},
+                            "output": long_out,
+                            "metadata": {"exitCode": 1},
+                        },
+                    },
+                }
+            )
+            + "\n"
+        ).encode("utf-8"),
+    ]
+
+    async def create_process(*_args: Any, **_kwargs: Any) -> _Process:
+        return _Process(lines, returncode=0)
+
+    monkeypatch.setattr(
+        "harness_mesh.core.adapters.opencode._find_opencode_binary", lambda: "opencode"
+    )
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+
+    adapter = OpenCodeAdapter(_config())
+    await adapter.start(str(tmp_path))
+    events = await _events(adapter, "run checks")
+    tool_events = [e for e in events if e.type == EventType.TOOL_CALL]
+
+    assert len(tool_events) == 2
+
+    ok_payload = tool_events[0].payload
+    assert ok_payload["call_id"] == "call-1"
+    assert ok_payload["tool"] == "bash"
+    assert ok_payload["input"] == "pytest -q"
+    assert ok_payload["output"] == "all green"
+    assert ok_payload["exit_code"] == 0
+    assert ok_payload["is_error"] is False
+    assert ok_payload["duration"] == pytest.approx(1.5)
+
+    err_payload = tool_events[1].payload
+    assert err_payload["call_id"] == "call-2"
+    assert err_payload["exit_code"] == 1
+    assert err_payload["is_error"] is True
+    assert err_payload["output"].endswith("\n... [truncated]")
+    assert len(err_payload["output"]) == 6000 + len("\n... [truncated]")

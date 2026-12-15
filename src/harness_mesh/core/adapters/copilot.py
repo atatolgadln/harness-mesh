@@ -19,21 +19,12 @@ class CopilotAdapter(BaseAgentAdapter):
         self._workdir: Path | None = None
         self._mcp_config_path: str | None = None
 
-    async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
-        self._workdir = Path(workdir).resolve()
-        self._mcp_config_path = mcp_config_path
-        self._running = True
-
-    async def send(
-        self, prompt: str, session_id: str | None = None
-    ) -> AsyncIterator[AgentEvent]:
-        if not self._running or self._workdir is None:
-            raise RuntimeError(f"Agent {self.config.id} not started")
-
+    def build_command(self, prompt: str, session_id: str | None = None) -> list[str]:
+        """Build the CLI command for the given prompt and permission profile.
+        
+        This method is deterministic and unit-testable.
+        """
         resume_id = session_id or self._session_id
-        if resume_id:
-            self._session_id = resume_id
-
         copilot_bin = shutil.which("copilot") or "copilot"
         command = [copilot_bin, "-p", prompt, "-s"]
         if resume_id:
@@ -45,21 +36,50 @@ class CopilotAdapter(BaseAgentAdapter):
         if self._mcp_config_path:
             command.extend(["--additional-mcp-config", f"@{self._mcp_config_path}"])
 
-        if self.config.permission_profile == PermissionProfile.READ_ONLY:
-            command.append("--allow-tool=harness-mesh")
-        elif self.config.permission_profile == PermissionProfile.WORKTREE_WRITE:
+        profile = self.config.permission_profile
+        if profile == PermissionProfile.READ_ONLY:
+            command.extend(
+                [
+                    "--allow-tool=harness-mesh",
+                    "--deny-tool=write",
+                    "--deny-tool=shell",
+                    "--deny-tool=harness-mesh(run_verify)",
+                    "--deny-tool=harness-mesh(merge_worktree)",
+                    "--deny-tool=harness-mesh(update_scratchpad)",
+                    "--deny-tool=harness-mesh(update_task_status)",
+                    "--deny-tool=harness-mesh(update_plan_steps)",
+                ]
+            )
+        elif profile == PermissionProfile.WORKTREE_WRITE:
             command.extend(
                 [
                     "--allow-tool=write",
                     "--add-dir",
-                    str(self._workdir),
+                    str(self._workdir) if self._workdir else ".",
                     "--allow-tool=harness-mesh",
                 ]
             )
-        elif self.config.permission_profile == PermissionProfile.TURBO:
-            command.extend(["--allow-all", "--add-dir", str(self._workdir)])
-        else:
+        elif profile == PermissionProfile.TURBO:
+            command.extend(["--allow-all", "--add-dir", str(self._workdir) if self._workdir else "."])
+        elif profile == PermissionProfile.ASK_APPROVAL:
             command.append("--assisted-approval")
+
+        return command
+
+    async def start(self, workdir: str, mcp_config_path: str | None = None) -> None:
+        self._workdir = Path(workdir).resolve()
+        self._mcp_config_path = mcp_config_path
+        self._running = True
+
+    async def send(
+        self, prompt: str, session_id: str | None = None
+    ) -> AsyncIterator[AgentEvent]:
+        if not self._running or self._workdir is None:
+            raise RuntimeError(f"Agent {self.config.id} not started")
+
+        command = self.build_command(prompt, session_id)
+        if session_id:
+            self._session_id = session_id
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -68,6 +88,7 @@ class CopilotAdapter(BaseAgentAdapter):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                limit=10 * 1024 * 1024,
             )
         except FileNotFoundError as exc:
             raise RuntimeError(

@@ -112,7 +112,8 @@ pytest -v
 - [x] **Phase 3:** Styled Textual TUI (`harness-mesh`) with `--demo` and live modes
 - [x] **Phase 4:** Desktop App UI (Electron + FastAPI/WebSocket server) with live streaming, diff drawer, and worktree merge
 - [x] **Phase 5:** XSS-safe Markdown renderer, OpenCode usage & duration metrics, and Python 3.13 deprecation cleanup
-- [ ] **Phase 6:** Desktop installer packaging (`electron-builder`) and end-to-end UX polish
+- [x] **Phase 6:** Desktop installer packaging (`electron-builder`) and end-to-end UX polish
+- [x] **Phase B (Tier 1 — Quick Wins):** Live Approval Flow (`Ask Approval` UI), Worktree Management (Discard/Reset, Pre-Merge Conflict Check + Auto-Resolve), Dynamic Model Discovery + Manual Custom Model ID, Recent Workspaces sidebar
 
 ---
 

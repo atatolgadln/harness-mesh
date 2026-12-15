@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,8 +34,11 @@ from harness_mesh.core.models import (
     PermissionProfile,
     TaskCard,
 )
+from harness_mesh.core.hooks import run_lifecycle_hooks
 from harness_mesh.core.mcp_server import write_mcp_config
 from harness_mesh.core.orchestrator import Orchestrator
+from harness_mesh.core.skills import discover_skills
+from harness_mesh.core.security_scan import scan_text_for_secrets
 from harness_mesh.core.worktree import WorktreeManager
 
 STATUS_ICONS: dict[str, str] = {
@@ -437,18 +441,24 @@ class HarnessMeshApp(App[None]):
         cmd = parts[0].lower()
         arg = parts[1] if len(parts) > 1 else ""
         arg2 = parts[2] if len(parts) > 2 else ""
+        arg3 = parts[3] if len(parts) > 3 else ""
 
         if cmd == "/help":
             feed.write(
                 "[bold cyan]Commands:[/bold cyan]\n"
-                "  @<agent> <msg>  Route message to agent\n"
-                "  /agents         List agents & permission profiles\n"
-                "  /perm <agent> <read|write|ask>  Set agent permission profile\n"
-                "  /diff <agent>   Show isolated worktree git diff\n"
-                "  /merge <agent>  Merge agent worktree branch\n"
-                "  /resume         Resume paused task (+4 hops) [F2]\n"
-                "  /kill           Emergency stop all agents [F3]\n"
-                "  /clear          Clear chat feed"
+                "  @<agent> <msg>        Route message to agent\n"
+                "  /agents               List agents & permission profiles\n"
+                "  /perm <agent> <read|write|ask|turbo>  Set agent permission profile\n"
+                "  /diff <agent>         Show isolated worktree git diff\n"
+                "  /merge <agent>        Merge agent worktree branch\n"
+                "  /resume               Resume paused task (+4 hops) [F2]\n"
+                "  /kill                 Emergency stop all agents [F3]\n"
+                "  /clear                Clear chat feed\n"
+                "  /skills               List discovered Antigravity + workspace skills\n"
+                "  /checkpoints <agent>  List worktree checkpoints for agent\n"
+                "  /rewind <agent> <id>  Rewind agent worktree to checkpoint\n"
+                "  /compact              Compact session summary into task metadata\n"
+                "  /scan                 Scan current worktree diff(s) for secrets/PII\n"
             )
         elif cmd == "/agents":
             for reg in self.orchestrator.list_agents():
@@ -457,13 +467,14 @@ class HarnessMeshApp(App[None]):
                     f"status={reg.status.value}, perm={reg.config.permission_profile.value}"
                 )
         elif cmd == "/perm":
-            if not arg or arg2 not in ("read", "write", "ask"):
-                feed.write("[yellow]Usage: /perm <agent> <read|write|ask>[/yellow]")
+            if not arg or arg2 not in ("read", "write", "ask", "turbo"):
+                feed.write("[yellow]Usage: /perm <agent> <read|write|ask|turbo>[/yellow]")
                 return
             profile_map = {
                 "read": PermissionProfile.READ_ONLY,
                 "write": PermissionProfile.WORKTREE_WRITE,
                 "ask": PermissionProfile.ASK_APPROVAL,
+                "turbo": PermissionProfile.TURBO,
             }
             try:
                 await self.orchestrator.set_agent_permission(arg, profile_map[arg2])
@@ -481,6 +492,21 @@ class HarnessMeshApp(App[None]):
                 feed.write("[yellow]Usage: /merge <agent_id>[/yellow]")
                 return
             try:
+                hook_res = await run_lifecycle_hooks(
+                    "PreMerge",
+                    self.repo_path,
+                    cwd=self.repo_path,
+                    context={"agent_id": arg},
+                )
+                if not hook_res.get("passed", True):
+                    failed = [r for r in hook_res.get("results", []) if r.get("exit_code") != 0]
+                    summary = "; ".join(
+                        f"{r.get('command', '?')} (exit {r.get('exit_code', '?')})"
+                        for r in failed[:5]
+                    )
+                    detail = f": {summary}" if summary else ""
+                    feed.write(f"[red]PreMerge hook blocked merge for @{arg}{detail}[/red]")
+                    return
                 ok = await self.worktree_manager.merge_worktree(arg)
                 msg = f"Merged @{arg} worktree." if ok else f"Could not merge @{arg}."
                 feed.write(f"[green]{msg}[/green]" if ok else f"[red]{msg}[/red]")
@@ -492,8 +518,191 @@ class HarnessMeshApp(App[None]):
             await self.action_kill_all()
         elif cmd == "/clear":
             feed.clear()
+        elif cmd == "/skills":
+            await self._handle_skills(feed)
+        elif cmd == "/checkpoints":
+            await self._handle_checkpoints(feed, arg)
+        elif cmd == "/rewind":
+            await self._handle_rewind(feed, arg, arg2)
+        elif cmd == "/compact":
+            await self._handle_compact(feed)
+        elif cmd == "/scan":
+            await self._handle_scan(feed)
         else:
             feed.write(f"[yellow]Unknown command: {cmd}. Type /help.[/yellow]")
+
+    async def _handle_skills(self, feed: RichLog) -> None:
+        """List discovered skills."""
+        repo_root = self.repo_path
+        if self.worktree_manager:
+            repo_root = self.worktree_manager.repo_root
+        skills = discover_skills(repo_root)
+        if not skills:
+            feed.write("[dim]No skills discovered.[/dim]")
+            return
+        feed.write("[bold cyan]Discovered Skills:[/bold cyan]")
+        for sk in skills:
+            source_badge = f"[dim]({sk['source']})[/dim]"
+            feed.write(f"  [bold]{sk['name']}[/bold] {source_badge} — {sk['description'] or '(no description)'}")
+
+    async def _handle_checkpoints(self, feed: RichLog, agent_id: str) -> None:
+        """List worktree checkpoints for an agent."""
+        if not agent_id:
+            feed.write("[yellow]Usage: /checkpoints <agent_id>[/yellow]")
+            return
+        if not self.worktree_manager:
+            feed.write("[red]Worktree manager not available.[/red]")
+            return
+        reg = self.orchestrator.get_agent(agent_id)
+        if not reg:
+            feed.write(f"[red]Agent '{agent_id}' not found.[/red]")
+            return
+        if not reg.workdir:
+            feed.write(f"[yellow]Agent '{agent_id}' has no worktree.[/yellow]")
+            return
+        try:
+            checkpoints = await self.worktree_manager.list_checkpoints(agent_id)
+            if not checkpoints:
+                feed.write(f"[dim]No checkpoints for @{agent_id}.[/dim]")
+                return
+            feed.write(f"[bold cyan]Checkpoints for @{agent_id}:[/bold cyan]")
+            for cp in checkpoints:
+                feed.write(f"  {cp['id']} — {cp['label']} — {cp['created_at']} — {cp['sha'][:8]}")
+        except Exception as exc:
+            feed.write(f"[red]Failed to list checkpoints: {exc}[/red]")
+
+    async def _handle_rewind(self, feed: RichLog, agent_id: str, checkpoint_id: str) -> None:
+        """Rewind agent worktree to a checkpoint."""
+        if not agent_id or not checkpoint_id:
+            feed.write("[yellow]Usage: /rewind <agent_id> <checkpoint_id>[/yellow]")
+            return
+        if not self.worktree_manager:
+            feed.write("[red]Worktree manager not available.[/red]")
+            return
+        reg = self.orchestrator.get_agent(agent_id)
+        if not reg:
+            feed.write(f"[red]Agent '{agent_id}' not found.[/red]")
+            return
+        if not reg.workdir:
+            feed.write(f"[yellow]Agent '{agent_id}' has no worktree.[/yellow]")
+            return
+        try:
+            result = await self.worktree_manager.rewind_checkpoint(agent_id, checkpoint_id)
+            feed.write(f"[green]Rewound @{agent_id} to {checkpoint_id} (sha: {result['sha'][:8]}).[/green]")
+            # Refresh diff if this agent's diff is currently shown
+            diff_title = self.query_one("#diff-title", Static)
+            if f"@{agent_id}" in str(diff_title.render()):
+                await self._show_agent_diff(agent_id)
+        except Exception as exc:
+            feed.write(f"[red]Rewind failed: {exc}[/red]")
+
+    async def _handle_compact(self, feed: RichLog) -> None:
+        """Compact session summary into task metadata."""
+        if not self.active_task or not self.orchestrator._db:
+            feed.write("[yellow]No active task or database unavailable.[/yellow]")
+            return
+        try:
+            messages = await self.orchestrator._db.list_messages(self.active_task.id, limit=500)
+            if not messages:
+                feed.write("[dim]No messages to compact.[/dim]")
+                return
+
+            summary_parts = []
+            summary_parts.append(f"## Compacted Session Summary (Task: {self.active_task.title})")
+            summary_parts.append(f"**Total messages:** {len(messages)}")
+            summary_parts.append(f"**Hops:** {self.active_task.hop_count}/{self.active_task.max_hops}")
+            summary_parts.append("")
+
+            # Key user prompts
+            user_messages = [m for m in messages if m.sender == "user"]
+            if user_messages:
+                summary_parts.append("### Key User Prompts")
+                for msg in user_messages[-5:]:  # Last 5 user messages
+                    preview = msg.content[:200] + ("..." if len(msg.content) > 200 else "")
+                    summary_parts.append(f"- {preview}")
+                summary_parts.append("")
+
+            # Agent conclusions (last message from each agent)
+            agent_messages: dict[str, Any] = {}
+            for msg in messages:
+                if msg.sender != "user":
+                    agent_messages[msg.sender] = msg
+
+            if agent_messages:
+                summary_parts.append("### Agent Conclusions")
+                for agent_id, msg in agent_messages.items():
+                    preview = msg.content[:300] + ("..." if len(msg.content) > 300 else "")
+                    summary_parts.append(f"**{agent_id}:** {preview}")
+                summary_parts.append("")
+
+            # Files/diffs mentioned
+            files_mentioned = set()
+            for msg in messages:
+                metadata = msg.metadata or {}
+                if "tool" in metadata and metadata["tool"] in ("write_file", "edit_file", "read_file", "bash"):
+                    if "file" in metadata:
+                        files_mentioned.add(metadata["file"])
+                    if "path" in metadata:
+                        files_mentioned.add(metadata["path"])
+                if "files" in metadata and isinstance(metadata["files"], list):
+                    for f in metadata["files"]:
+                        files_mentioned.add(f)
+
+            if files_mentioned:
+                summary_parts.append("### Files Touched")
+                for f in sorted(files_mentioned)[:20]:
+                    summary_parts.append(f"- {f}")
+                if len(files_mentioned) > 20:
+                    summary_parts.append(f"- ... and {len(files_mentioned) - 20} more")
+                summary_parts.append("")
+
+            summary = "\n".join(summary_parts)
+            if len(summary) > 3000:
+                summary = summary[:3000] + "\n... [truncated]"
+
+            raw_chars = sum(len(m.content) for m in messages)
+            self.active_task.metadata["compacted_summary"] = summary
+            self.active_task.metadata["compacted_message_count"] = len(messages)
+            self.active_task.updated_at = datetime.now(UTC)
+            await self.orchestrator._db.update_task(self.active_task)
+
+            estimated_saved = max(0, (raw_chars - len(summary)) // 4)
+            feed.write(f"[green]Session compacted. ~{estimated_saved} tokens saved (summary stored in task metadata).[/green]")
+        except Exception as exc:
+            feed.write(f"[red]Compact failed: {exc}[/red]")
+
+    async def _handle_scan(self, feed: RichLog) -> None:
+        """Scan current worktree diff(s) for secrets/PII."""
+        if not self.worktree_manager:
+            feed.write("[red]Worktree manager not available.[/red]")
+            return
+
+        all_findings: list[dict[str, Any]] = []
+        for reg in self.orchestrator.list_agents():
+            if not reg.workdir:
+                continue
+            try:
+                diff_text = await self.worktree_manager.get_diff(reg.config.id)
+                if diff_text:
+                    findings = scan_text_for_secrets(diff_text)
+                    if findings:
+                        for f in findings:
+                            f["agent"] = reg.config.id
+                        all_findings.extend(findings)
+            except Exception:
+                continue
+
+        if not all_findings:
+            feed.write("[green]No secrets or PII detected in any worktree diffs.[/green]")
+            return
+
+        feed.write(f"[bold orange1]Security Scan Findings ({len(all_findings)}):[/bold orange1]")
+        for f in all_findings:
+            severity_color = "red" if f["severity"] == "high" else "yellow"
+            feed.write(
+                f"  [{severity_color}]{f['severity'].upper()}[/{severity_color}] "
+                f"@{f.get('agent', '?')} line {f['line']} — {f['type']}: {f['snippet']}"
+            )
 
     async def _show_agent_diff(self, agent_id: str) -> None:
         diff_panel = self.query_one("#diff-panel", Vertical)

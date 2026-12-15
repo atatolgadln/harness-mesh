@@ -107,7 +107,7 @@ class TaskCard(BaseModel):
     description: str = Field(..., description="Detailed task description")
     status: Literal["active", "paused", "completed", "failed"] = Field(default="active")
     hop_count: int = Field(default=0, ge=0, description="Total hops in this task")
-    max_hops: int = Field(default=6, ge=1, le=50, description="Max hops before approval")
+    max_hops: int = Field(default=6, ge=0, le=500, description="Max hops before approval (0 = unlimited)")
     paused_reason: str | None = Field(default=None, description="Reason if paused")
     assigned_agents: list[str] = Field(default_factory=list, description="Agent IDs assigned")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

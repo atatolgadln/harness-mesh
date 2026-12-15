@@ -66,6 +66,21 @@ class BaseAgentAdapter(ABC):
         pass
 
     @abstractmethod
+    def build_command(self, prompt: str, session_id: str | None = None) -> list[str]:
+        """Build the CLI command for the given prompt and permission profile.
+        
+        This method is deterministic and unit-testable.
+        
+        Args:
+            prompt: The prompt/message to send to the agent.
+            session_id: Optional session identifier for continuity.
+            
+        Returns:
+            List of command arguments.
+        """
+        pass
+
+    @abstractmethod
     async def stop(self) -> None:
         """Stop the agent and clean up resources."""
         pass

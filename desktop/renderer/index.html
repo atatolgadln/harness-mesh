@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; font-src 'self' data:; object-src 'none'; base-uri 'none';">
     <title>HarnessMesh</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="markdown.css">
@@ -21,7 +22,39 @@
             <span class="mode-badge" id="modeBadge">LIVE</span>
         </div>
         <div class="titlebar-right" style="-webkit-app-region: no-drag;">
-            <button class="titlebar-btn" id="toggleDiffBtn" aria-label="Toggle Diff drawer" title="Toggle Diff drawer">
+            <button class="titlebar-btn" id="prefsBtn" aria-label="Appearance &amp; density" title="Theme &amp; Density" aria-haspopup="true" aria-expanded="false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+            </button>
+            <button class="titlebar-btn" id="hooksBtn" aria-label="Hooks &amp; permissions" title="Hooks &amp; Permissions">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    <polyline points="9 12 11 14 15 10"></polyline>
+                </svg>
+            </button>
+            <button class="titlebar-btn" id="shortcutsBtn" aria-label="Keyboard shortcuts" title="Keyboard Shortcuts (?)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+            </button>
+            <span class="titlebar-divider" aria-hidden="true"></span>
+            <button class="titlebar-btn" id="workflowsBtn" aria-label="Workflows" title="Workflows: Pipeline &amp; Arena (Ctrl+W)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                    <line x1="10" y1="6.5" x2="14" y2="6.5"></line>
+                    <line x1="10" y1="17.5" x2="14" y2="17.5"></line>
+                    <line x1="6.5" y1="10" x2="6.5" y2="14"></line>
+                    <line x1="17.5" y1="10" x2="17.5" y2="14"></line>
+                </svg>
+            </button>
+            <button class="scratchpad-toggle" id="scratchpadToggleBtn" aria-label="Toggle Scratchpad" title="Shared Task Spec / Scratchpad">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                     <polyline points="14 2 14 8 20 8"></polyline>
@@ -29,9 +62,68 @@
                     <line x1="16" y1="17" x2="8" y2="17"></line>
                     <polyline points="10 9 9 9 8 9"></polyline>
                 </svg>
+                <span>Scratchpad</span>
+            </button>
+            <button class="titlebar-btn" id="toggleSidebarBtn" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="18" rx="1"></rect>
+                    <rect x="14" y="3" width="7" height="18" rx="1"></rect>
+                </svg>
+            </button>
+            <button class="scratchpad-toggle" id="toggleDiffBtn" aria-label="Toggle Diff drawer" title="Toggle Diff drawer (Ctrl+D)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+                <span>Diff</span>
             </button>
         </div>
     </header>
+
+    <!-- LEFT ACTIVITY BAR (44px rail) -->
+    <nav class="activity-bar" id="activityBar" aria-label="Primary navigation">
+        <button type="button" class="activity-item active" data-view="chats" aria-label="Chats" title="Chats">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+        </button>
+        <button type="button" class="activity-item" data-view="agents" aria-label="Agents" title="Agents">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="4" y="8" width="16" height="12" rx="2"></rect>
+                <path d="M12 8V4"></path>
+                <circle cx="9" cy="14" r="1.2"></circle>
+                <circle cx="15" cy="14" r="1.2"></circle>
+                <path d="M9 17h6"></path>
+            </svg>
+        </button>
+        <button type="button" class="activity-item" data-view="files" aria-label="Files" title="Files">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+        </button>
+        <button type="button" class="activity-item" data-view="workflows" aria-label="Workflows" title="Workflows &amp; Arena">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <line x1="10" y1="6.5" x2="14" y2="6.5"></line>
+                <line x1="10" y1="17.5" x2="14" y2="17.5"></line>
+                <line x1="6.5" y1="10" x2="6.5" y2="14"></line>
+                <line x1="17.5" y1="10" x2="17.5" y2="14"></line>
+            </svg>
+        </button>
+        <button type="button" class="activity-item" data-view="analytics" aria-label="Analytics" title="Analytics &amp; Export">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+        </button>
+    </nav>
 
     <div class="app">
         <!-- LEFT SIDEBAR (NavigationView) -->
@@ -41,28 +133,45 @@
                 <span class="mode-badge" id="sidebarModeBadge">LIVE</span>
             </div>
 
-            <div class="sidebar-section">
+            <div class="sidebar-body" id="sidebarBody">
+            <div class="sidebar-section" data-view="chats">
                 <div class="section-header">
                     <span class="section-title">Workspace</span>
                     <button class="btn btn-secondary btn-xs" id="openRepoBtn" title="Switch active Git repository">Open Repo</button>
                 </div>
                 <div class="workspace-path" id="workspacePath" title="">Loading…</div>
+                <div class="recent-workspaces" id="recentWorkspaces" hidden>
+                    <div class="section-title" style="margin-top: 12px; margin-bottom: 4px;">Recent Workspaces</div>
+                    <select class="recent-workspace-select" id="recentWorkspaceSelect" aria-label="Switch to a recent workspace">
+                        <option value="">Select a recent workspace…</option>
+                    </select>
+                </div>
             </div>
 
-            <div class="sidebar-section">
+            <div class="sidebar-section" data-view="chats">
                 <div class="section-header">
                     <span class="section-title">Session</span>
                     <div class="section-actions">
                         <span class="hop-counter" id="hopCounter">Hops: 0 / 6</span>
+                        <button class="btn btn-secondary btn-xs hop-remove-limit" id="removeHopLimitBtn" type="button" title="Remove hop limit" aria-label="Remove hop limit" hidden>∞</button>
                         <button class="btn btn-secondary btn-xs" id="newSessionBtn" title="Start a new session">+ New</button>
+                        <button class="btn btn-secondary btn-xs" id="forkSessionBtn" title="Fork this session (Ctrl+Shift+F)">Fork</button>
                     </div>
                 </div>
-                <select class="session-select" id="taskHistorySelect" aria-label="Switch session history">
+                <select class="session-select" id="taskHistorySelect" aria-label="Switch session history" hidden>
                     <option value="">Current Session</option>
                 </select>
+                <div class="session-search-wrap">
+                    <svg class="session-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input type="search" id="sessionSearchInput" class="session-search" placeholder="Search chats…" aria-label="Search chats" autocomplete="off">
+                </div>
+                <div class="session-project-list" id="sessionProjectList" role="tree" aria-label="Chats by project"></div>
             </div>
 
-            <div class="sidebar-section">
+            <div class="sidebar-section" data-view="agents">
                 <div class="section-header">
                     <span class="section-title">Agents</span>
                     <select class="agent-permission" id="globalPermissionSelect" aria-label="Set permission for all agents" title="Set permission for all agents">
@@ -79,9 +188,32 @@
                 <select class="agent-add-select" id="addAgentSelect" aria-label="Add agent to this session" hidden>
                     <option value="">+ Add Agent…</option>
                 </select>
+                <button class="btn btn-secondary btn-block" id="addCustomAgentBtn" style="margin-top: 8px;">
+                    + Custom Agent
+                </button>
             </div>
 
-            <div class="sidebar-section sidebar-actions">
+            <!-- FILES SECTION (Wave 2) -->
+            <div class="sidebar-section" id="sidebarFilesSection" data-view="files">
+                <div class="section-header">
+                    <span class="section-title">Files</span>
+                    <button class="icon-btn" id="toggleFilesSectionBtn" aria-label="Toggle files section" title="Toggle file explorer">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </button>
+                </div>
+                <div class="files-section-content" id="filesSectionContent" hidden>
+                    <input type="text" class="file-explorer-search" id="fileExplorerSearch" placeholder="Filter files…" aria-label="Filter files">
+                    <div class="file-explorer-list" id="fileExplorerList" role="listbox" aria-label="Workspace files">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+            </div>
+            </div>
+
+            <!-- Sidebar footer: pinned above the status bar, never clipped -->
+            <div class="sidebar-footer sidebar-actions">
                 <button class="btn btn-danger btn-block" id="killAllBtn">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="2" y="4" width="20" height="16" rx="2"></rect>
@@ -94,17 +226,59 @@
             </div>
         </aside>
 
+        <!-- SPLITTER: Sidebar ↔ Center -->
+        <div class="splitter splitter-vertical" id="splitterLeft" role="separator" aria-label="Resize sidebar" tabindex="0"></div>
+
         <!-- CENTER CHAT CANVAS -->
         <main class="chat-canvas" id="chatCanvas">
             <div class="chat-header">
-                <div class="chat-title">Event Stream</div>
-                <div class="guardrail-banner" id="guardrailBanner" hidden>
-                    <span class="banner-icon">⚠</span>
-                    <span class="banner-text" id="bannerText">Task paused — guardrail triggered</span>
-                    <div class="banner-actions">
-                        <button class="btn btn-primary" id="resumeBtn">Resume +4 Hops</button>
-                        <button class="btn btn-danger" id="killAllBtn2">Kill All</button>
+                <div class="chat-header-left">
+                    <div class="chat-title">Event Stream</div>
+                    <div class="agent-stream-tabs" id="agentStreamTabs" role="tablist" aria-label="Agent stream filter">
+                        <!-- Populated by JS -->
                     </div>
+                </div>
+                <div class="chat-header-right">
+                    <div class="guardrail-banner" id="guardrailBanner" hidden>
+                        <span class="banner-icon">⚠</span>
+                        <span class="banner-text" id="bannerText">Task paused — guardrail triggered</span>
+                        <div class="banner-actions">
+                            <button class="btn btn-primary" id="resumeBtn">Resume +4 Hops</button>
+                            <button class="btn btn-danger" id="killAllBtn2">Kill All</button>
+                        </div>
+                    </div>
+                    <button class="split-view-btn" id="splitViewBtn" type="button" aria-pressed="false" title="2-Column Side-by-Side Agent View">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <rect x="3" y="4" width="8" height="16" rx="1"></rect>
+                            <rect x="13" y="4" width="8" height="16" rx="1"></rect>
+                        </svg>
+                        <span>Split</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Plan/Checklist Banner (top of center pane, above stream) -->
+            <div class="plan-checklist-bar" id="planChecklistBar" hidden>
+                <div class="plan-checklist-header">
+                    <span class="plan-checklist-title">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M9 11l3 3L22 4"></path>
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                        </svg>
+                        <span id="planChecklistTitle">Plan</span>
+                        <span class="plan-progress" id="planProgress">0 / 0</span>
+                    </span>
+                    <div class="plan-progress-bar" id="planProgressBar">
+                        <div class="plan-progress-fill" id="planProgressFill"></div>
+                    </div>
+                    <button class="icon-btn plan-collapse-btn" id="planCollapseBtn" aria-label="Collapse plan" title="Collapse">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="18 15 12 9 6 15"></polyline>
+                        </svg>
+                    </button>
+                </div>
+                <div class="plan-checklist-body" id="planChecklistBody">
+                    <!-- Steps rendered here -->
                 </div>
             </div>
 
@@ -121,21 +295,148 @@
                 </div>
             </div>
 
+            <div class="split-chat-container" id="splitChatContainer" hidden>
+                <section class="split-pane" data-pane="left">
+                    <div class="split-pane-header">
+                        <span class="split-pane-status-dot" id="splitLeftStatusDot"></span>
+                        <select class="split-pane-select" id="splitLeftSelect" aria-label="Left pane agent"></select>
+                        <span class="split-pane-count" id="splitLeftCount">0</span>
+                    </div>
+                    <div class="split-pane-messages" id="splitLeftMessages"></div>
+                    <div class="split-pane-input-row">
+                        <input type="text" class="split-pane-input" id="splitLeftInput" placeholder="Message agent…" autocomplete="off" spellcheck="false">
+                        <button class="btn btn-primary split-pane-send" id="splitLeftSendBtn" type="button" aria-label="Send to left agent">Send</button>
+                    </div>
+                </section>
+                <section class="split-pane" data-pane="right">
+                    <div class="split-pane-header">
+                        <span class="split-pane-status-dot" id="splitRightStatusDot"></span>
+                        <select class="split-pane-select" id="splitRightSelect" aria-label="Right pane agent"></select>
+                        <span class="split-pane-count" id="splitRightCount">0</span>
+                    </div>
+                    <div class="split-pane-messages" id="splitRightMessages"></div>
+                    <div class="split-pane-input-row">
+                        <input type="text" class="split-pane-input" id="splitRightInput" placeholder="Message agent…" autocomplete="off" spellcheck="false">
+                        <button class="btn btn-primary split-pane-send" id="splitRightSendBtn" type="button" aria-label="Send to right agent">Send</button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Terminal Drawer (Wave 2) -->
+            <div class="terminal-drawer" id="terminalDrawer" hidden>
+                <div class="terminal-drawer-header">
+                    <span class="terminal-drawer-title">>_ Terminal</span>
+                    <select class="terminal-target-select" id="terminalTargetSelect" aria-label="Terminal target">
+                        <option value="repo">Main Repo</option>
+                        <!-- Agent options with worktrees populated by JS -->
+                    </select>
+                    <button class="icon-btn" id="terminalClearBtn" aria-label="Clear terminal" title="Clear">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                    </button>
+                    <button class="icon-btn" id="terminalCloseBtn" aria-label="Close terminal">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <!-- Quick Command Presets Bar -->
+                <div class="terminal-presets" id="terminalPresets" role="toolbar" aria-label="Quick command presets">
+                    <button type="button" class="terminal-preset-btn" data-cmd="pytest -q" title="Run pytest (quiet)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                        pytest
+                    </button>
+                    <button type="button" class="terminal-preset-btn" data-cmd="git status" title="Show git status">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        git status
+                    </button>
+                    <button type="button" class="terminal-preset-btn" data-cmd="ruff check ." title="Run ruff lint check">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                        ruff check
+                    </button>
+                </div>
+                <div class="terminal-output" id="terminalOutput" role="log" aria-live="polite">
+                    <!-- Terminal transcript populated by JS -->
+                </div>
+                <div class="terminal-input-row">
+                    <input type="text" class="terminal-input" id="terminalInput" placeholder="Command (Enter to run, ↑↓ for history)" autocomplete="off" spellcheck="false" aria-label="Terminal command">
+                    <button class="btn btn-primary" id="terminalRunBtn" type="button" aria-label="Run command">Run</button>
+                </div>
+            </div>
+
             <div class="chat-input-area">
-                <div class="agent-chips" id="agentChips">
-                    <!-- Populated by JS -->
+                <div class="agent-chips" id="agentChips" hidden style="display:none">
+                    <!-- Hidden per UX cleanup; @mention autocomplete & tabs replace chips -->
+                </div>
+                <div class="attachment-chips" id="attachmentChips">
+                    <!-- Attachment chips appear here -->
                 </div>
                 <div class="input-wrapper">
-                    <input type="text" class="chat-input" id="chatInput" placeholder="Message @agent…" autocomplete="off" spellcheck="false">
-                    <button class="btn btn-primary send-btn" id="sendBtn" aria-label="Send">
+                    <textarea class="chat-input" id="chatInput" rows="1" placeholder="Message @agent… (Shift+Enter newline, / commands, @file: files)" autocomplete="off" spellcheck="false"></textarea>
+                    <button class="btn btn-primary send-btn" id="sendBtn" aria-label="Send" title="Send (Enter)">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="22" y1="2" x2="11" y2="13"></line>
                             <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
                         </svg>
                     </button>
                 </div>
+                
+                <!-- Slash Command Autocomplete Popup -->
+                <div class="autocomplete-popup slash-popup" id="slashCommandPopup" hidden></div>
+
+                <div class="chat-input-footer">
+                    <!-- Context Meter -->
+                    <div class="context-meter" id="contextMeter" title="Context usage">
+                        <div class="context-meter-bar">
+                            <div class="context-meter-fill" id="contextMeterFill"></div>
+                        </div>
+                        <span class="context-meter-text" id="contextMeterText">0 / 0</span>
+                    </div>
+                    <div class="chat-footer-right">
+                        <button class="chat-footer-btn" id="terminalToggleBtn" aria-label="Mini Terminal" title="Mini Terminal (Ctrl+\`)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <polyline points="4 17 10 11 4 5"></polyline>
+                                <line x1="12" y1="19" x2="20" y2="19"></line>
+                            </svg>
+                            <span>Terminal</span>
+                        </button>
+                        <button class="chat-footer-btn" id="goalBtn" aria-label="Start /goal verify-until-pass loop" title="Run /goal verify-until-pass loop (type prompt or use /goal &lt;prompt&gt;)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <circle cx="12" cy="12" r="6"></circle>
+                                <circle cx="12" cy="12" r="2"></circle>
+                            </svg>
+                            <span>Goal</span>
+                        </button>
+                        <button class="chat-footer-btn" id="compactBtn" aria-label="Compact context" title="Compact Context (Ctrl+Shift+C)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>Compact</span>
+                        </button>
+                        <button class="chat-footer-btn" id="analyticsBtn" aria-label="Analytics" title="Analytics: Handoff Graph &amp; Export (Ctrl+Shift+A)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                            </svg>
+                            <span>Analytics</span>
+                        </button>
+                    </div>
+                </div>
             </div>
+
+            <!-- @file: Autocomplete Popup -->
+            <div class="autocomplete-popup" id="autocompletePopup" hidden></div>
         </main>
+
+        <!-- SPLITTER: Center ↔ Diff Drawer -->
+        <div class="splitter splitter-vertical" id="splitterRight" role="separator" aria-label="Resize diff drawer" tabindex="0"></div>
 
         <!-- RIGHT DIFF DRAWER -->
         <aside class="diff-drawer" id="diffDrawer">
@@ -166,6 +467,15 @@
                         </svg>
                         Refresh
                     </button>
+                    <button class="btn btn-danger" id="discardBtn" disabled title="Discard all changes on this worktree (reset to base branch)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            <line x1="10" y1="11" x2="10" y2="17"></line>
+                            <line x1="14" y1="11" x2="14" y2="17"></line>
+                        </svg>
+                        Discard
+                    </button>
                     <button class="btn btn-primary" id="mergeBtn" disabled>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M12 3v12"></path>
@@ -175,6 +485,81 @@
                         Merge
                     </button>
                 </div>
+            </div>
+
+            <!-- Diff View Toggle & Checkpoints -->
+            <div class="diff-toolbar">
+                <button class="diff-view-toggle" id="diffViewToggle" data-mode="unified" title="Toggle Unified/Split view">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <rect x="3" y="3" width="7" height="18" rx="1"></rect>
+                        <rect x="14" y="3" width="7" height="18" rx="1"></rect>
+                    </svg>
+                    <span>Unified</span>
+                </button>
+                <div class="diff-checkpoints" id="diffCheckpoints">
+                    <label class="checkpoint-select-label" title="Worktree checkpoints">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                        </svg>
+                        <select class="checkpoint-select" id="checkpointSelect" aria-label="Select checkpoint to rewind to">
+                            <option value="">Checkpoints…</option>
+                        </select>
+                    </label>
+                    <button class="btn btn-secondary btn-sm" id="createCheckpointBtn" title="Create checkpoint" aria-label="Create checkpoint">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                        </svg>
+                    </button>
+                    <button class="btn btn-danger btn-sm" id="rewindCheckpointBtn" title="Rewind to selected checkpoint" aria-label="Rewind" disabled>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                            <path d="M3 3v5h5"></path>
+                        </svg>
+                        Rewind
+                    </button>
+                </div>
+            </div>
+
+            <!-- Diff Review Comments Toolbar -->
+            <div class="diff-toolbar" id="diffCommentsToolbar" hidden>
+                <div class="diff-comments-header">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    <span>Review Comments</span>
+                    <span class="comment-count" id="diffCommentCount">0</span>
+                </div>
+                <button class="btn btn-primary btn-sm" id="fixReviewCommentsBtn" disabled title="Send all unresolved comments to agent for fixing">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="16 18 22 12 16 6"></polyline>
+                        <polyline points="8 6 2 12 8 18"></polyline>
+                    </svg>
+                    <span>Fix Comments (<span id="fixCommentCount">0</span>)</span>
+                </button>
+            </div>
+
+            <!-- Diff Review Comments List (rendered under toolbar) -->
+            <div class="diff-comments-list" id="diffCommentsList" hidden></div>
+
+            <!-- Conflict Warning Banner (shown when merge conflicts detected) -->
+            <div class="conflict-banner" id="conflictBanner" hidden>
+                <div class="conflict-banner-content">
+                    <svg class="conflict-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+                        <path d="M12 9v4"></path>
+                        <path d="M12 17h.01"></path>
+                    </svg>
+                    <div class="conflict-text">
+                        <span class="conflict-title">Merge Conflicts Detected</span>
+                        <span class="conflict-files" id="conflictFiles"></span>
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-sm" id="askAgentResolveBtn" title="Ask the agent to resolve conflicts">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    Ask Agent to Resolve
+                </button>
             </div>
 
             <div class="diff-content" id="diffContent">
@@ -189,47 +574,468 @@
                     <p>Select an agent and click Refresh to view diff</p>
                 </div>
                 <pre class="diff-pre" id="diffPre" hidden><code id="diffCode"></code></pre>
+
+                <!-- Split Diff View Container -->
+                <div class="diff-split-container" id="diffSplitContainer" hidden>
+                    <div class="diff-split-pane old" id="diffSplitOld">
+                        <div class="diff-split-header">
+                            <span>OLD</span>
+                            <span id="diffSplitOldPath"></span>
+                        </div>
+                        <div class="diff-split-content" id="diffSplitOldContent"></div>
+                    </div>
+                    <div class="diff-split-pane new" id="diffSplitNew">
+                        <div class="diff-split-header">
+                            <span>NEW</span>
+                            <span id="diffSplitNewPath"></span>
+                        </div>
+                        <div class="diff-split-content" id="diffSplitNewContent"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Verification Gate Section -->
+            <div class="verify-section" id="verifySection" hidden>
+                <div class="verify-header">
+                    <span class="verify-title">Verify</span>
+                    <input type="text" class="verify-command-input" id="verifyCommandInput" placeholder="Command (empty = auto-detect)" aria-label="Verification command">
+                    <button class="btn btn-primary verify-btn" id="verifyBtn">Run</button>
+                    <button class="btn btn-secondary verify-btn shadow-review-btn" id="shadowReviewBtn" title="Silent bug & security scan on current diff">Shadow Review</button>
+                </div>
+                <div class="verify-result" id="verifyResult" hidden>
+                    <span class="verify-badge" id="verifyBadge"></span>
+                    <pre class="verify-output" id="verifyOutput"></pre>
+                    <button class="btn btn-primary verify-send-failure-btn" id="verifySendFailureBtn" hidden>Send Failure to Agent</button>
+                </div>
+                <div class="shadow-review-result" id="shadowReviewResult" hidden></div>
+            </div>
+
+            <!-- Commit / PR Section -->
+            <div class="commit-pr-section" id="commitPrSection">
+                <div class="commit-pr-header" id="commitPrHeader">
+                    <span class="commit-pr-title">Commit / PR</span>
+                    <span class="pr-status-pill" id="prStatusPill" hidden></span>
+                    <svg class="commit-pr-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+                <div class="commit-pr-content" id="commitPrContent">
+                    <div class="changed-files-list" id="changedFilesList">
+                        <!-- Populated by JS -->
+                    </div>
+                    <textarea class="commit-message-input" id="commitMessageInput" placeholder="Commit message (conventional format recommended)" aria-label="Commit message"></textarea>
+                    <div class="commit-pr-actions">
+                        <button class="btn btn-secondary" id="autoMessageBtn">Auto-Message</button>
+                        <button class="btn btn-primary" id="commitBtn">Commit</button>
+                        <button class="btn btn-primary" id="createPrBtn">Create PR</button>
+                    </div>
+                </div>
             </div>
         </aside>
 
         <!-- Drawer overlay for mobile/responsive -->
         <div class="drawer-overlay" id="drawerOverlay" hidden></div>
+
+        <!-- Scratchpad Overlay & Panel -->
+        <div class="scratchpad-overlay" id="scratchpadOverlay" hidden></div>
+        <aside class="scratchpad-panel" id="scratchpadPanel">
+            <div class="scratchpad-header">
+                <div class="scratchpad-tabs" role="tablist" aria-label="Scratchpad tabs">
+                    <button class="scratchpad-tab active" role="tab" data-tab="scratchpad" aria-selected="true" aria-controls="scratchpad-tabpanel">Task Scratchpad</button>
+                    <button class="scratchpad-tab" role="tab" data-tab="memory" aria-selected="false" aria-controls="memory-tabpanel">Project Rules (HARNESS.md)</button>
+                    <button class="scratchpad-tab" role="tab" data-tab="skills" aria-selected="false" aria-controls="skills-tabpanel">Skills</button>
+                </div>
+                <button class="scratchpad-close" id="scratchpadCloseBtn" aria-label="Close scratchpad">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="scratchpad-tabpanels">
+                <div class="scratchpad-tabpanel active" id="scratchpad-tabpanel" role="tabpanel" aria-labelledby="scratchpad-tab">
+                    <div class="scratchpad-toolbar">
+                        <button type="button" class="btn btn-secondary btn-sm" id="scratchpadModeToggleBtn" aria-label="Toggle Edit/Preview mode" title="Toggle Edit/Preview (Ctrl+Shift+P)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                            </svg>
+                            <span id="scratchpadModeLabel">Preview</span>
+                        </button>
+                        <div class="scratchpad-toolbar-spacer"></div>
+                        <button type="button" class="btn btn-primary" id="approvePlanBtn" title="Approve Plan & Execute">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <polyline points="20 6 9 17 4 12"></polyline>
+                            </svg>
+                            <span>Approve Plan &amp; Execute</span>
+                        </button>
+                    </div>
+                    <div class="scratchpad-editor" id="scratchpadEditor">
+                        <textarea class="scratchpad-textarea" id="scratchpadTextarea" placeholder="Shared Markdown notes/spec for all agents…"></textarea>
+                        <div class="scratchpad-preview" id="scratchpadPreview" hidden></div>
+                    </div>
+                </div>
+                <div class="scratchpad-tabpanel" id="memory-tabpanel" role="tabpanel" aria-labelledby="memory-tab" hidden>
+                    <textarea class="scratchpad-textarea" id="memoryTextarea" placeholder="Project rules, conventions, and context (HARNESS.md / AGENTS.md)…"></textarea>
+                </div>
+                <div class="scratchpad-tabpanel" id="skills-tabpanel" role="tabpanel" aria-labelledby="skills-tab" hidden>
+                    <div class="skills-list" id="skillsList">
+                        <div class="skills-empty">Loading skills…</div>
+                    </div>
+                </div>
+            </div>
+            <div class="scratchpad-footer">
+                <button class="btn btn-primary scratchpad-save-btn" id="scratchpadSaveBtn">Save</button>
+            </div>
+        </aside>
+
+        <!-- Custom Agent Modal -->
+        <div class="modal-overlay" id="customAgentModal" hidden>
+            <div class="modal" role="dialog" aria-labelledby="customAgentModalTitle" aria-modal="true">
+                <div class="modal-header">
+                    <h3 class="modal-title" id="customAgentModalTitle">Create Custom Agent</h3>
+                    <button class="modal-close" id="customAgentModalClose" aria-label="Close modal">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <form class="modal-body" id="customAgentForm">
+                    <div class="modal-field">
+                        <label class="modal-label">Quick Presets</label>
+                        <div class="preset-pills" id="presetPills">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="customAgentId">Agent ID (slug)</label>
+                        <input type="text" class="modal-input" id="customAgentId" placeholder="my-agent" pattern="^[a-z0-9_-]+$" required aria-describedby="agentIdHelp">
+                        <small id="agentIdHelp" style="color: var(--fg-tertiary); font-size: 11px;">Lowercase, numbers, underscore, hyphen only</small>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="customAgentName">Display Name</label>
+                        <input type="text" class="modal-input" id="customAgentName" placeholder="My Agent" required>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="customAgentAdapter">Adapter</label>
+                        <select class="modal-select" id="customAgentAdapter" required>
+                            <option value="antigravity">Antigravity (Gemini)</option>
+                            <option value="opencode">OpenCode (Nemotron/Qwen/Ollama)</option>
+                            <option value="copilot">GitHub Copilot</option>
+                            <option value="claude">Claude Code</option>
+                            <option value="mock">Mock (Demo)</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="customAgentModelSelect">Model</label>
+                        <select class="modal-select" id="customAgentModelSelect" required>
+                            <!-- Populated by JS from state.discoveredModels / built-in catalog -->
+                        </select>
+                        <input type="text" class="modal-input" id="customAgentModel" placeholder="e.g., amd-token-lab/DeepSeek-V4.1-Flash" hidden aria-label="Custom model ID">
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="customAgentPermission">Permission</label>
+                        <select class="modal-select" id="customAgentPermission" required>
+                            <option value="read_only">Read Only</option>
+                            <option value="worktree_write">Worktree Write</option>
+                            <option value="ask_approval">Ask Approval</option>
+                            <option value="turbo">⚡ Turbo (Full)</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="customAgentRole">System Prompt / Role</label>
+                        <textarea class="modal-textarea" id="customAgentRole" placeholder="Describe the agent's role, behavior, and capabilities…" required></textarea>
+                    </div>
+                </form>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" id="customAgentCancelBtn">Cancel</button>
+                    <button class="btn btn-primary" id="customAgentCreateBtn" type="submit" form="customAgentForm">Create Agent</button>
+                </div>
+            </div>
+        </div>
     </div>
 
+    <!-- Workflows Modal -->
+    <div class="modal-overlay" id="workflowsModal" hidden>
+        <div class="modal modal-lg" role="dialog" aria-labelledby="workflowsModalTitle" aria-modal="true">
+            <div class="modal-header">
+                <h3 class="modal-title" id="workflowsModalTitle">Workflows</h3>
+                <button class="modal-close" id="workflowsModalClose" aria-label="Close modal">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="modal-tabs" role="tablist">
+                    <button class="modal-tab active" role="tab" data-tab="pipeline" aria-selected="true" aria-controls="pipeline-panel">Pipeline</button>
+                    <button class="modal-tab" role="tab" data-tab="arena" aria-selected="false" aria-controls="arena-panel">Arena (Best-of-N)</button>
+                </div>
+                <div class="tab-panel active" id="pipeline-panel" role="tabpanel">
+                    <div class="modal-field">
+                        <label class="modal-label" for="pipelinePlanner">Planner Agent</label>
+                        <select class="modal-select" id="pipelinePlanner" required>
+                            <option value="">Select agent…</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="pipelineImplementer">Implementer Agent</label>
+                        <select class="modal-select" id="pipelineImplementer" required>
+                            <option value="">Select agent…</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="pipelineReviewer">Reviewer Agent</label>
+                        <select class="modal-select" id="pipelineReviewer" required>
+                            <option value="">Select agent…</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="pipelinePrompt">Task Prompt</label>
+                        <textarea class="modal-textarea" id="pipelinePrompt" placeholder="Describe the task for the Plan → Implement → Review pipeline…" rows="6" required></textarea>
+                    </div>
+                    <div class="pipeline-status" id="pipelineStatus" hidden>
+                        <div class="pipeline-stage" data-stage="plan">
+                            <span class="stage-icon">○</span>
+                            <span class="stage-name">Plan</span>
+                            <span class="stage-status">Pending</span>
+                        </div>
+                        <div class="pipeline-stage" data-stage="implement">
+                            <span class="stage-icon">○</span>
+                            <span class="stage-name">Implement</span>
+                            <span class="stage-status">Pending</span>
+                        </div>
+                        <div class="pipeline-stage" data-stage="review">
+                            <span class="stage-icon">○</span>
+                            <span class="stage-name">Review</span>
+                            <span class="stage-status">Pending</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="tab-panel" id="arena-panel" role="tabpanel" hidden>
+                    <div class="modal-field">
+                        <label class="modal-label" for="arenaAgentA">Agent A</label>
+                        <select class="modal-select" id="arenaAgentA" required>
+                            <option value="">Select agent…</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="arenaAgentB">Agent B</label>
+                        <select class="modal-select" id="arenaAgentB" required>
+                            <option value="">Select agent…</option>
+                        </select>
+                    </div>
+                    <div class="modal-field">
+                        <label class="modal-label" for="arenaPrompt">Prompt</label>
+                        <textarea class="modal-textarea" id="arenaPrompt" placeholder="Enter the prompt to run on both agents…" rows="4" required></textarea>
+                    </div>
+                    <div class="arena-results" id="arenaResults" hidden>
+                        <div class="arena-card" id="arenaCardA">
+                            <div class="arena-card-header">
+                                <span class="arena-card-agent" id="arenaCardAgentA">Agent A</span>
+                                <button class="btn btn-primary btn-sm arena-pick-btn" data-agent="a" disabled>Pick Winner &amp; Merge</button>
+                            </div>
+                            <div class="arena-card-diff" id="arenaCardDiffA">Waiting…</div>
+                            <div class="arena-card-meta" id="arenaCardMetaA"></div>
+                        </div>
+                        <div class="arena-card" id="arenaCardB">
+                            <div class="arena-card-header">
+                                <span class="arena-card-agent" id="arenaCardAgentB">Agent B</span>
+                                <button class="btn btn-primary btn-sm arena-pick-btn" data-agent="b" disabled>Pick Winner &amp; Merge</button>
+                            </div>
+                            <div class="arena-card-diff" id="arenaCardDiffB">Waiting…</div>
+                            <div class="arena-card-meta" id="arenaCardMetaB"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" id="startPipelineBtn">Start Pipeline</button>
+                <button class="btn btn-primary" id="runArenaBtn" style="display:none;">Run Arena</button>
+                <button class="btn btn-secondary" id="workflowsCancelBtn">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Command Palette Modal (Ctrl+K) -->
+    <div class="modal-overlay" id="commandPaletteModal" hidden>
+        <div class="modal modal-lg command-palette-modal" role="dialog" aria-labelledby="commandPaletteTitle" aria-modal="true">
+            <div class="modal-header">
+                <h3 class="modal-title" id="commandPaletteTitle">Command Palette</h3>
+                <kbd class="command-palette-shortcut">Ctrl+K</kbd>
+            </div>
+            <div class="modal-body">
+                <div class="command-palette-search-wrapper">
+                    <svg class="command-palette-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input type="text" class="command-palette-search" id="commandPaletteSearch" placeholder="Type a command or search…" autocomplete="off" spellcheck="false" aria-label="Search commands">
+                    <kbd class="command-palette-hint">↑↓ Enter Esc</kbd>
+                </div>
+                <div class="command-palette-results" id="commandPaletteResults" role="listbox">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- File Preview Modal (Wave 2) -->
+    <div class="modal-overlay" id="filePreviewModal" hidden>
+        <div class="modal modal-lg" role="dialog" aria-labelledby="filePreviewTitle" aria-modal="true">
+            <div class="modal-header">
+                <h3 class="modal-title" id="filePreviewTitle">File Preview</h3>
+                <button class="modal-close" id="filePreviewCloseBtn" aria-label="Close preview">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="file-preview-header">
+                    <span class="file-preview-icon" id="filePreviewIcon">📄</span>
+                    <span class="file-preview-path" id="filePreviewPath"></span>
+                    <span class="file-preview-meta" id="filePreviewMeta"></span>
+                </div>
+                <div class="file-preview-content" id="filePreviewContent">
+                    <pre class="file-preview-code" id="filePreviewCode"><code></code></pre>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="filePreviewCopyBtn">Copy</button>
+                <button class="btn btn-primary" id="filePreviewInsertBtn">Insert @file:</button>
+                <button class="btn btn-secondary" id="filePreviewCancelBtn">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Analytics Modal -->
+    <div class="modal-overlay" id="analyticsModal" hidden>
+        <div class="modal modal-lg" role="dialog" aria-labelledby="analyticsModalTitle" aria-modal="true">
+            <div class="modal-header">
+                <h3 class="modal-title" id="analyticsModalTitle">Analytics &amp; Export</h3>
+                <button class="modal-close" id="analyticsModalClose" aria-label="Close modal">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <!-- P1B: Budget & Cost Bar -->
+                <div class="analytics-budget-bar" id="analyticsBudgetBar" hidden>
+                    <div class="budget-summary">
+                        <span class="budget-label">Estimated Cost:</span>
+                        <span class="budget-value" id="budgetEstimatedCost">$0.00</span>
+                        <span class="budget-separator">|</span>
+                        <span class="budget-label">Max USD:</span>
+                        <input type="number" class="budget-input" id="budgetMaxUsdInput" placeholder="0.00" step="0.01" min="0" aria-label="Max budget USD" title="Maximum budget in USD">
+                        <span class="budget-separator">|</span>
+                        <span class="budget-label">Max Tokens:</span>
+                        <input type="number" class="budget-input" id="budgetMaxTokensInput" placeholder="0" step="1000" min="0" aria-label="Max tokens" title="Maximum total tokens">
+                        <button class="btn btn-primary btn-sm" id="budgetSaveBtn" title="Save budget limits">Save Budget</button>
+                    </div>
+                    <div class="budget-warning" id="budgetWarning" hidden>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                        <span id="budgetWarningText">Budget exceeded!</span>
+                    </div>
+                </div>
+
+                <div class="analytics-section">
+                    <h4 class="analytics-section-title">Handoff Graph</h4>
+                    <div class="handoff-graph-container">
+                        <svg class="handoff-graph" id="handoffGraph" viewBox="0 0 600 300" aria-label="Agent handoff graph"></svg>
+                    </div>
+                    <div class="handoff-timeline" id="handoffTimeline">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+                <div class="analytics-section">
+                    <h4 class="analytics-section-title">Per-Agent Usage &amp; Duration</h4>
+                    <table class="analytics-table" id="analyticsTable">
+                        <thead>
+                            <tr>
+                                <th>Agent</th>
+                                <th>Messages</th>
+                                <th>Input Tokens</th>
+                                <th>Output Tokens</th>
+                                <th>Total Tokens</th>
+                                <th>Duration (s)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Populated by JS -->
+                        </tbody>
+                    </table>
+                    <div class="analytics-totals" id="analyticsTotals"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" id="exportMarkdownBtn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 6px;">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Export Markdown
+                </button>
+                <button class="btn btn-secondary" id="analyticsCancelBtn">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Status Bar -->
+    <footer class="status-bar" id="statusBar" role="contentinfo" aria-label="Status bar">
+        <div class="sb-group sb-group-cost" title="Estimated session cost">
+            <span class="sb-label">Cost</span>
+            <span class="sb-value" id="sbCost">$0.00</span>
+        </div>
+        <span class="sb-divider" aria-hidden="true"></span>
+        <button type="button" class="sb-group sb-group-hops" id="sbHopsGroup" title="Hops used in this session">
+            <span class="sb-label">Hops</span>
+            <span class="sb-value" id="sbHops">0 / 6</span>
+            <span class="sb-hop-meter" aria-hidden="true"><span class="sb-hop-fill" id="sbHopFill"></span></span>
+        </button>
+        <span class="sb-divider" aria-hidden="true"></span>
+        <button type="button" class="sb-group sb-group-ws" id="sbWsGroup" title="WebSocket connection">
+            <span class="sb-dot" id="sbWsDot" aria-hidden="true"></span>
+            <span class="sb-value" id="sbWs">Connecting…</span>
+        </button>
+        <span class="sb-divider" aria-hidden="true"></span>
+        <div class="sb-group sb-group-agents" id="sbAgentsGroup" title="Active agents">
+            <span class="sb-label">Agents</span>
+            <span class="sb-value" id="sbAgents">No agents</span>
+        </div>
+        <span class="sb-spacer"></span>
+        <button type="button" class="sb-group sb-group-model" id="sbModelGroup" title="Model routing recommendation">
+            <span class="sb-label">Model</span>
+            <span class="sb-value" id="sbModel">—</span>
+        </button>
+    </footer>
+
     <script src="markdown.js"></script>
-    <script src="app.js"></script>
+    <script type="module" src="app.js"></script>
     <script>
-        // Wire up the titlebar toggle button for the Diff drawer
+        // Minimal inline handler for Escape key to close drawer on mobile
         (function () {
-            const toggleBtn = document.getElementById('toggleDiffBtn');
             const diffDrawer = document.getElementById('diffDrawer');
             const drawerOverlay = document.getElementById('drawerOverlay');
             const closeBtn = document.getElementById('closeDrawerBtn');
-
-            function openDrawer() {
-                diffDrawer.classList.add('open');
-                drawerOverlay.hidden = false;
-                drawerOverlay.classList.add('visible');
-            }
             function closeDrawer() {
-                diffDrawer.classList.remove('open');
-                drawerOverlay.hidden = true;
-                drawerOverlay.classList.remove('visible');
+                if (diffDrawer) diffDrawer.classList.remove('open');
+                if (drawerOverlay) { drawerOverlay.hidden = true; drawerOverlay.classList.remove('visible'); }
             }
-            function toggleDrawer() {
-                if (diffDrawer.classList.contains('open')) closeDrawer();
-                else openDrawer();
-            }
-
-            if (toggleBtn) toggleBtn.addEventListener('click', toggleDrawer);
             if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
             if (drawerOverlay) drawerOverlay.addEventListener('click', closeDrawer);
-
-            // Also close on Escape key
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && diffDrawer.classList.contains('open')) {
-                    closeDrawer();
-                }
+                if (e.key === 'Escape' && diffDrawer?.classList.contains('open')) closeDrawer();
             });
         })();
     </script>
